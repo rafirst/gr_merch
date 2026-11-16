@@ -5,6 +5,9 @@
     const previewJenisPembayaranWrap = document.getElementById('previewJenisPembayaranWrap');
     const customerSection = document.getElementById('customerSection');
     const customerInputs = customerSection.querySelectorAll('input, textarea');
+    const customerPrimaryRow = customerSection.querySelector('.stockout-customer-primary-row');
+    const customerContactRow = customerSection.querySelector('.stockout-customer-contact-row');
+    const nomorTeleponWrap = document.getElementById('nomorTeleponWrap');
     const previewCustomerWrap = document.getElementById('previewCustomerWrap');
     const previewNomorTeleponWrap = document.getElementById('previewNomorTeleponWrap');
     const previewNomorSpkWrap = document.getElementById('previewNomorSpkWrap');
@@ -87,13 +90,27 @@
         element.style.display = isHidden ? 'none' : '';
     }
 
+    function toggleCustomerFieldLayout(isMemberSale) {
+        if (!customerPrimaryRow || !customerContactRow || !nomorTeleponWrap) {
+            return;
+        }
+
+        if (isMemberSale) {
+            customerContactRow.insertBefore(nomorTeleponWrap, customerContactRow.firstChild);
+            customerContactRow.classList.add('is-tag-member');
+
+            return;
+        }
+
+        customerPrimaryRow.appendChild(nomorTeleponWrap);
+        customerContactRow.classList.remove('is-tag-member');
+    }
+
     /**
-    * NIK KTP wajib untuk Retail - KTP; jabatan wajib untuk TAG Member.
+     * NIK KTP wajib untuk Retail - KTP dan TAG Member; jabatan wajib untuk TAG Member.
      */
     function toggleIdentity(isPenjualan, isMemberSale, isRetailNonKtpSale, isInitialLoad = false) {
         if (!hasIdentityToggle) {
-            // Halaman edit hanya merender satu identitas (NIK atau jabatan),
-            // cukup pastikan required/disabled-nya ikut status penjualan.
             const singleIdentity = nikKtpInput || jabatanInput;
 
             if (singleIdentity) {
@@ -115,12 +132,12 @@
             return;
         }
 
-        setElementHidden(nikKtpWrap, isMemberSale);
+        setElementHidden(nikKtpWrap, !isPenjualan);
         setElementHidden(jabatanWrap, !isMemberSale);
 
-        nikKtpInput.disabled = !isPenjualan || isMemberSale;
+        nikKtpInput.disabled = !isPenjualan;
         nikKtpInput.readOnly = isRetailNonKtpSale;
-        nikKtpInput.required = isPenjualan && !isMemberSale && !isRetailNonKtpSale;
+        nikKtpInput.required = isPenjualan && !isRetailNonKtpSale;
         jabatanInput.disabled = !isPenjualan || !isMemberSale;
         jabatanInput.required = isPenjualan && isMemberSale;
         setElementHidden(nikKtpRequiredIndicator, !nikKtpInput.required);
@@ -135,9 +152,11 @@
             return;
         }
 
-        if (isMemberSale || isRetailNonKtpSale) {
+        if (isRetailNonKtpSale) {
             nikKtpInput.value = '';
-        } else {
+        }
+
+        if (!isMemberSale) {
             jabatanInput.value = '';
         }
     }
@@ -214,6 +233,7 @@
         }
         toggleCustomerSection(isPenjualan, isRetailNonKtpSale);
         toggleIdentity(isPenjualan, isMemberSale, isRetailNonKtpSale, isInitialLoad);
+        toggleCustomerFieldLayout(isMemberSale);
         toggleReferencePreview(requiresSpk, requiresIm);
 
         if (isPenjualan) {

@@ -140,26 +140,30 @@
 
             <section class="stockout-form-section" id="customerSection" aria-labelledby="customerDataTitle">
                 <h3 class="stockout-form-section-title" id="customerDataTitle">Data Customer</h3>
-                <div class="form-row stockout-customer-row">
-                    <div class="form-group">
-                        <label for="namaCustomer">Nama Customer <span class="required-indicator">*</span></label>
-                        <input type="text" name="nama_customer" id="namaCustomer" class="form-control" value="{{ old('nama_customer') }}" maxlength="255" required>
+                <div class="stockout-customer-fields">
+                    <div class="form-row stockout-customer-row stockout-customer-primary-row">
+                        <div class="form-group">
+                            <label for="namaCustomer">Nama Customer <span class="required-indicator">*</span></label>
+                            <input type="text" name="nama_customer" id="namaCustomer" class="form-control" value="{{ old('nama_customer') }}" maxlength="255" required>
+                        </div>
+                        <div class="form-group" id="nikKtpWrap">
+                            <label for="nikKtp" id="nikKtpLabel">NIK KTP <span class="required-indicator" id="nikKtpRequiredIndicator" @if($isRetailNonKtpSale) hidden @endif>*</span></label>
+                            <input type="text" name="nik_ktp" id="nikKtp" class="form-control" value="{{ $isRetailNonKtpSale ? '' : old('nik_ktp') }}" minlength="16" maxlength="16" inputmode="numeric" pattern="[0-9]{16}" @readonly($isRetailNonKtpSale) @required(! $isRetailNonKtpSale)>
+                        </div>
+                        <div class="form-group" id="jabatanWrap" hidden>
+                            <label for="jabatan">Jabatan <span class="required-indicator">*</span></label>
+                            <input type="text" name="jabatan" id="jabatan" class="form-control" value="{{ old('jabatan') }}" maxlength="100" required>
+                        </div>
+                        <div class="form-group" id="nomorTeleponWrap">
+                            <label for="nomorTelepon">No. Telepon <span class="required-indicator" id="nomorTeleponRequiredIndicator" @if($isRetailNonKtpSale) hidden @endif>*</span></label>
+                            <input type="tel" name="nomor_telepon" id="nomorTelepon" class="form-control" value="{{ $isRetailNonKtpSale ? '' : old('nomor_telepon') }}" maxlength="30" inputmode="numeric" pattern="[0-9]*" @readonly($isRetailNonKtpSale) @required(! $isRetailNonKtpSale)>
+                        </div>
                     </div>
-                    <div class="form-group" id="nikKtpWrap">
-                        <label for="nikKtp" id="nikKtpLabel">NIK KTP <span class="required-indicator" id="nikKtpRequiredIndicator" @if($isRetailNonKtpSale) hidden @endif>*</span></label>
-                        <input type="text" name="nik_ktp" id="nikKtp" class="form-control" value="{{ $isRetailNonKtpSale ? '' : old('nik_ktp') }}" minlength="16" maxlength="16" inputmode="numeric" pattern="[0-9]{16}" @readonly($isRetailNonKtpSale) @required(! $isRetailNonKtpSale)>
-                    </div>
-                    <div class="form-group" id="jabatanWrap" hidden>
-                        <label for="jabatan">Jabatan <span class="required-indicator">*</span></label>
-                        <input type="text" name="jabatan" id="jabatan" class="form-control" value="{{ old('jabatan') }}" maxlength="100" required>
-                    </div>
-                    <div class="form-group">
-                        <label for="nomorTelepon">No. Telepon <span class="required-indicator" id="nomorTeleponRequiredIndicator" @if($isRetailNonKtpSale) hidden @endif>*</span></label>
-                        <input type="tel" name="nomor_telepon" id="nomorTelepon" class="form-control" value="{{ $isRetailNonKtpSale ? '' : old('nomor_telepon') }}" maxlength="30" inputmode="numeric" pattern="[0-9]*" @readonly($isRetailNonKtpSale) @required(! $isRetailNonKtpSale)>
-                    </div>
-                    <div class="form-group stockout-customer-address">
-                        <label for="alamatCustomer">Alamat <span class="required-indicator" id="alamatCustomerRequiredIndicator" @if($isRetailNonKtpSale) hidden @endif>*</span></label>
-                        <textarea name="alamat_customer" id="alamatCustomer" class="form-control" rows="2" maxlength="2000" @readonly($isRetailNonKtpSale) @required(! $isRetailNonKtpSale)>{{ $isRetailNonKtpSale ? '' : old('alamat_customer') }}</textarea>
+                    <div class="form-row stockout-customer-row stockout-customer-contact-row">
+                        <div class="form-group">
+                            <label for="alamatCustomer">Alamat <span class="required-indicator" id="alamatCustomerRequiredIndicator" @if($isRetailNonKtpSale) hidden @endif>*</span></label>
+                            <textarea name="alamat_customer" id="alamatCustomer" class="form-control" rows="1" maxlength="2000" @readonly($isRetailNonKtpSale) @required(! $isRetailNonKtpSale)>{{ $isRetailNonKtpSale ? '' : old('alamat_customer') }}</textarea>
+                        </div>
                     </div>
                 </div>
             </section>
@@ -254,8 +258,16 @@
         margin-left: 0;
     }
 
-    .stockout-form-card .stockout-customer-row {
+    .stockout-form-card .stockout-customer-primary-row {
         grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .stockout-form-card .stockout-customer-contact-row {
+        grid-template-columns: 1fr;
+    }
+
+    .stockout-form-card .stockout-customer-contact-row.is-tag-member {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .stockout-form-card .stockout-transaction-row {
@@ -389,10 +401,6 @@
         margin-left: 0;
         padding-right: 0;
         padding-left: 0;
-    }
-
-    .stockout-customer-address {
-        grid-column: 1 / -1;
     }
 
     .stockout-form-card .form-group {
@@ -567,6 +575,11 @@
         resize: vertical;
     }
 
+    .stockout-form-card #alamatCustomer {
+        height: calc(2.25rem + 2px);
+        min-height: calc(2.25rem + 2px);
+    }
+
     .stockout-form-card form > .btn {
         min-height: 34px;
         padding: 0.42rem 0.8rem;
@@ -583,6 +596,10 @@
         .stockout-form-card .stockout-meta-row {
             grid-template-columns: 1fr;
             gap: 0;
+        }
+
+        .stockout-form-card .stockout-customer-contact-row.is-tag-member {
+            grid-template-columns: 1fr;
         }
 
         .stockout-form-card .stockout-transaction-layout.is-sales {

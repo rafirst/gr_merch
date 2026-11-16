@@ -52,6 +52,7 @@ class StockOutDiscountTest extends TestCase
     {
         [$user, $item] = $this->createSaleContext();
         $payload = $this->salePayload($item, 'member');
+        $payload['nik_ktp'] = '1234567890123456';
 
         $this->actingAs($user)->post(route('stockout.store'), $payload)
             ->assertSessionHasErrors('jabatan');
@@ -63,10 +64,41 @@ class StockOutDiscountTest extends TestCase
         $stockOut = StockOut::firstOrFail();
 
         $this->assertSame(15.0, (float) $stockOut->discount);
-        $this->assertNull($stockOut->nik_ktp);
+        $this->assertSame('1234567890123456', $stockOut->nik_ktp);
         $this->assertSame('Sales Manager', $stockOut->jabatan);
         $this->assertSame('pending', $stockOut->status);
         $this->assertTrue($stockOut->butuhApproval());
+
+        $this->actingAs($user)->get(route('stockout.edit', $stockOut))
+            ->assertOk()
+            ->assertSee('name="nik_ktp"', false)
+            ->assertSee('name="jabatan"', false);
+
+        $this->actingAs($user)->put(route('stockout.update', $stockOut), [
+            'item_id' => [$item->id],
+            'jumlah' => [2],
+            'nik_ktp' => '1234567890123456',
+            'jabatan' => 'Sales Manager',
+        ])->assertRedirect(route('stockout.index'));
+
+        $this->assertSame('1234567890123456', $stockOut->fresh()->nik_ktp);
+    }
+
+    public function test_member_sale_requires_a_valid_nik(): void
+    {
+        [$user, $item] = $this->createSaleContext();
+        $payload = $this->salePayload($item, 'member');
+        $payload['jabatan'] = 'Sales Manager';
+
+        $this->actingAs($user)->post(route('stockout.store'), $payload)
+            ->assertSessionHasErrors('nik_ktp');
+
+        $payload['nik_ktp'] = '1234';
+        $this->actingAs($user)->post(route('stockout.store'), $payload)
+            ->assertSessionHasErrors('nik_ktp');
+
+        $this->assertDatabaseMissing('stock_outs', ['item_id' => $item->id]);
+        $this->assertSame(10, $item->fresh()->stok_items);
     }
 
     public function test_foto_id_card_column_is_removed(): void
@@ -110,6 +142,7 @@ class StockOutDiscountTest extends TestCase
             ->assertSee('Retail - KTP')
             ->assertSee('Retail - Non KTP')
             ->assertSee('name="jabatan"', false)
+            ->assertSee('name="nik_ktp"', false)
             ->assertDontSee('name="id_card"', false)
             ->assertSee('data-harga-jual="120000.00"', false)
             ->assertSee("'Discount ' + discount + '%'", false)

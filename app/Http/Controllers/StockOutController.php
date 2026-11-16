@@ -145,8 +145,12 @@ class StockOutController extends Controller
             'nomor_im' => 'nullable|string|max:100',
             'jenis_pembayaran' => 'nullable|in:qris,transfer',
             'nama_customer' => 'nullable|string|max:255',
-            'nik_ktp' => 'nullable|string|max:16',
-            'jabatan' => 'nullable|string|max:100',
+            'nik_ktp' => $stockOut->isTagMemberSale()
+                ? ['required', 'string', 'regex:/^[0-9]{16}$/']
+                : 'nullable|string|max:16',
+            'jabatan' => $stockOut->isTagMemberSale()
+                ? ['required', 'string', 'max:100']
+                : 'nullable|string|max:100',
             'nomor_telepon' => 'nullable|string|max:30',
             'alamat_customer' => 'nullable|string|max:2000',
             'keterangan' => 'nullable|string|max:2000',
@@ -479,8 +483,7 @@ class StockOutController extends Controller
                     'nomor_im' => $data['jenis'] === 'request' ? ($data['nomor_im'] ?? null) : null,
                     'nomor_telepon' => $isRetailNonKtpSale ? null : ($data['nomor_telepon'] ?? null),
                     'nama_customer' => $data['nama_customer'] ?? null,
-                    // NIK khusus Retail - KTP, jabatan khusus TAG Member.
-                    'nik_ktp' => $isMemberSale || $isRetailNonKtpSale ? null : ($data['nik_ktp'] ?? null),
+                    'nik_ktp' => $isRetailNonKtpSale ? null : ($data['nik_ktp'] ?? null),
                     'jabatan' => $isMemberSale ? ($data['jabatan'] ?? null) : null,
                     'alamat_customer' => $isRetailNonKtpSale ? null : ($data['alamat_customer'] ?? null),
                     'pic_penjualan' => $data['pic_penjualan'] ?? null,
@@ -514,13 +517,13 @@ class StockOutController extends Controller
     }
 
     /**
-     * NIK KTP hanya wajib untuk penjualan Retail - KTP.
+     * NIK KTP wajib untuk penjualan Retail - KTP dan TAG Member.
      * Jenis DO/request tidak memakai data identitas customer.
      */
     private function butuhNikKtp(Request $request): bool
     {
         return $request->input('jenis') === 'penjualan'
-            && $request->input('discount') === 'retail';
+            && in_array($request->input('discount'), ['member', 'retail'], true);
     }
 
     private function butuhKontakCustomer(Request $request): bool
