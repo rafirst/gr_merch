@@ -749,7 +749,7 @@
                 {{-- <p class="brand-caption">Authorized Toyota Dealer</p> --}}
                 <div class="document-title">
                     <h1>INVOICE</h1>
-                    <p class="document-number">No. <strong>{{ str_pad((string) $stockOut->id, 6, '0', STR_PAD_LEFT) }}</strong></p>
+                    <p class="document-number">No. <strong>{{ str_pad((string) $invoiceId, 6, '0', STR_PAD_LEFT) }}</strong></p>
                     <p class="document-date">Tanggal: {{ $stockOut->tanggal?->format('d-m-Y') ?? '-' }}</p>
                 </div>
             </div>

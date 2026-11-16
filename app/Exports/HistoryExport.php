@@ -21,6 +21,11 @@ class HistoryExport implements FromCollection, WithHeadings, WithMapping
     private array $stockOutFinancialSummaries = [];
 
     /**
+     * @var array<int, int>
+     */
+    private array $stockOutInvoiceIds = [];
+
+    /**
      * @param  array{tipe?: string|null, jenis?: string|null, item?: string|null, dari?: string|null, sampai?: string|null}  $filters
      */
     public function __construct(private readonly array $filters = []) {}
@@ -51,9 +56,29 @@ class HistoryExport implements FromCollection, WithHeadings, WithMapping
     private function stockOutCollection(): Collection
     {
         $stockOuts = $this->stockOutQuery()->latest('tanggal')->get();
+        $this->prepareStockOutInvoiceIds($stockOuts);
         $this->prepareStockOutFinancialSummaries($stockOuts);
 
         return $stockOuts;
+    }
+
+    private function prepareStockOutInvoiceIds(Collection $stockOuts): void
+    {
+        $this->stockOutInvoiceIds = [];
+        $batchIds = $stockOuts->pluck('batch_id')->filter()->unique()->values();
+        $invoiceIdsByBatch = $batchIds->isNotEmpty()
+            ? StockOut::query()
+                ->whereIn('batch_id', $batchIds)
+                ->selectRaw('batch_id, MIN(id) as invoice_id')
+                ->groupBy('batch_id')
+                ->pluck('invoice_id', 'batch_id')
+            : collect();
+
+        foreach ($stockOuts as $row) {
+            $this->stockOutInvoiceIds[$row->id] = $row->batch_id === null
+                ? (int) $row->id
+                : (int) ($invoiceIdsByBatch[$row->batch_id] ?? $row->id);
+        }
     }
 
     private function prepareStockOutFinancialSummaries(Collection $stockOuts): void
@@ -273,7 +298,7 @@ class HistoryExport implements FromCollection, WithHeadings, WithMapping
 
             return [
                 $row->tanggal->format('Y-m-d'),
-                str_pad((string) $row->id, 6, '0', STR_PAD_LEFT),
+                str_pad((string) ($this->stockOutInvoiceIds[$row->id] ?? $row->invoiceId()), 6, '0', STR_PAD_LEFT),
                 $row->cabang->nama_cabang ?? '-',
                 $row->item->nama_items ?? '-',
                 $row->jumlah,

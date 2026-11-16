@@ -97,6 +97,17 @@ class StockOut extends Model
             && (float) $this->discount === self::DISCOUNT_RETAIL_KTP;
     }
 
+    public function invoiceId(): int
+    {
+        if ($this->batch_id === null) {
+            return (int) $this->getKey();
+        }
+
+        return (int) (static::query()
+            ->where('batch_id', $this->batch_id)
+            ->min('id') ?? $this->getKey());
+    }
+
     // Request dan penjualan TAG Member membutuhkan approval admin pusat.
     public function butuhApproval(): bool
     {

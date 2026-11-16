@@ -7,6 +7,7 @@ use App\Models\Item;
 use App\Models\StockOut;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class HistoryPaymentCodeTest extends TestCase
@@ -61,6 +62,35 @@ class HistoryPaymentCodeTest extends TestCase
             ->assertOk()
             ->assertSee('Customer Terlihat')
             ->assertDontSee('Customer Tersembunyi');
+    }
+
+    public function test_batch_items_share_the_first_item_invoice_number_in_history_and_invoice(): void
+    {
+        $cabang = $this->createCabang('C01');
+        $admin = $this->createUser('admin_ho', null);
+        $batchId = (string) Str::uuid();
+        $first = $this->createStockOut($cabang, $admin);
+        $second = $this->createStockOut($cabang, $admin);
+        $first->update(['batch_id' => $batchId]);
+        $second->update(['batch_id' => $batchId]);
+        $invoiceNumber = str_pad((string) $first->id, 6, '0', STR_PAD_LEFT);
+        $secondInvoiceNumber = str_pad((string) $second->id, 6, '0', STR_PAD_LEFT);
+
+        $this->actingAs($admin)
+            ->get(route('history.show', ['type' => 'out', 'id' => $second->id]))
+            ->assertOk()
+            ->assertSee('<strong>#'.$invoiceNumber.'</strong>', false)
+            ->assertDontSee('<strong>#'.$secondInvoiceNumber.'</strong>', false);
+
+        $this->get(route('stockout.invoice', $second))
+            ->assertOk()
+            ->assertSee('<strong>'.$invoiceNumber.'</strong>', false)
+            ->assertSee($first->item->nama_items)
+            ->assertSee($second->item->nama_items);
+
+        $this->get(route('stockout.invoice.download', $second))
+            ->assertOk()
+            ->assertHeader('content-disposition', 'attachment; filename="invoice-'.$invoiceNumber.'.pdf"');
     }
 
     private function createCabang(string $code): Cabang

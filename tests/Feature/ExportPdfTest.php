@@ -132,8 +132,16 @@ class ExportPdfTest extends TestCase
         );
         $this->assertCount(3, $mappedRows);
 
+        $expectedBatchInvoice = str_pad(
+            (string) $rows->where('batch_id', $batchId)->min('id'),
+            6,
+            '0',
+            STR_PAD_LEFT,
+        );
+        $this->assertSame($expectedBatchInvoice, $mappedRows->firstWhere(3, 'Umbrella Red')[1]);
+        $this->assertSame($expectedBatchInvoice, $mappedRows->firstWhere(3, 'Umbrella Black')[1]);
+
         foreach ($rows->values() as $index => $row) {
-            $this->assertSame(str_pad((string) $row->id, 6, '0', STR_PAD_LEFT), $mappedRows[$index][1]);
             $this->assertSame('TAG Export', $mappedRows[$index][2]);
         }
 
@@ -168,8 +176,13 @@ class ExportPdfTest extends TestCase
             file_put_contents($temporaryFile, $excelContent);
             $spreadsheet = IOFactory::load($temporaryFile);
             $exportedRows = $spreadsheet->getActiveSheet()->toArray();
+            $exportedSaleInvoices = collect(array_slice($exportedRows, 1))
+                ->filter(fn (array $row): bool => in_array($row[3], ['Umbrella Red', 'Umbrella Black'], true))
+                ->pluck(1);
 
             $this->assertSame('No.Invoice', $exportedRows[0][1]);
+            $this->assertSame(1, $exportedSaleInvoices->unique()->count());
+            $this->assertSame($expectedBatchInvoice, $exportedSaleInvoices->first());
             $this->assertSame('Cabang', $exportedRows[0][2]);
             $this->assertSame('Item', $exportedRows[0][3]);
             $this->assertSame('NIK', $exportedRows[0][7]);

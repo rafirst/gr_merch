@@ -328,8 +328,9 @@ class StockOutController extends Controller
                 ->when(! $user->canViewAllData(), fn ($query) => $query->where('cabang_id', $user->cabang_id))
                 ->get()
             : collect([$stockOut]);
+        $invoiceId = $stockOut->invoiceId();
 
-        return view('stockout.invoice', compact('stockOut', 'stockOuts'));
+        return view('stockout.invoice', compact('stockOut', 'stockOuts', 'invoiceId'));
     }
 
     public function downloadInvoice(StockOut $stockOut): Response|JsonResponse
@@ -349,6 +350,7 @@ class StockOutController extends Controller
                     ->when(! $user->canViewAllData(), fn ($query) => $query->where('cabang_id', $user->cabang_id))
                     ->get()
                 : collect([$stockOut]);
+            $invoiceId = $stockOut->invoiceId();
 
             $pdf = new Dompdf([
                 'chroot' => public_path(),
@@ -357,6 +359,7 @@ class StockOutController extends Controller
             $pdf->loadHtml(view('stockout.invoice', [
                 'stockOut' => $stockOut,
                 'stockOuts' => $stockOuts,
+                'invoiceId' => $invoiceId,
                 'isPdf' => true,
             ])->render(), 'UTF-8');
             $pdf->setPaper('A4', 'portrait');
@@ -364,7 +367,7 @@ class StockOutController extends Controller
 
             return response($pdf->output(), 200, [
                 'Content-Type' => 'application/pdf',
-                'Content-Disposition' => 'attachment; filename="invoice-'.str_pad((string) $stockOut->id, 6, '0', STR_PAD_LEFT).'.pdf"',
+                'Content-Disposition' => 'attachment; filename="invoice-'.str_pad((string) $invoiceId, 6, '0', STR_PAD_LEFT).'.pdf"',
             ]);
         } catch (\Throwable $exception) {
             report($exception);
