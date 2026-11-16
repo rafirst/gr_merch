@@ -38,8 +38,16 @@
         margin-left: 0;
     }
 
-    .stockout-form-card .stockout-customer-row {
+    .stockout-form-card .stockout-customer-primary-row {
         grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .stockout-form-card .stockout-customer-contact-row {
+        grid-template-columns: 1fr;
+    }
+
+    .stockout-form-card .stockout-customer-contact-row.is-tag-member {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .stockout-form-card .stockout-transaction-row {
@@ -172,10 +180,6 @@
         margin-left: 0;
         padding-right: 0;
         padding-left: 0;
-    }
-
-    .stockout-customer-address {
-        grid-column: 1 / -1;
     }
 
     .stockout-form-card .form-group {
@@ -350,6 +354,11 @@
         resize: vertical;
     }
 
+    .stockout-form-card #alamatCustomer {
+        height: calc(2.25rem + 2px);
+        min-height: calc(2.25rem + 2px);
+    }
+
     .stockout-form-actions {
         margin-top: 0.85rem;
     }
@@ -370,6 +379,10 @@
         .stockout-form-card .stockout-meta-row {
             grid-template-columns: 1fr;
             gap: 0;
+        }
+
+        .stockout-form-card .stockout-customer-contact-row.is-tag-member {
+            grid-template-columns: 1fr;
         }
 
         .stockout-form-card .stockout-transaction-layout.is-sales {

@@ -106,7 +106,7 @@ class StockOutDiscountTest extends TestCase
         $this->assertFalse(Schema::hasColumn('stock_outs', 'foto_id_card'));
     }
 
-    public function test_member_detail_shows_jabatan_without_photo_upload_row(): void
+    public function test_member_detail_shows_nik_and_jabatan_without_photo_upload_row(): void
     {
         [$user, $item] = $this->createSaleContext();
         $stockOut = StockOut::create([
@@ -116,6 +116,7 @@ class StockOutDiscountTest extends TestCase
             'jenis' => 'penjualan',
             'jenis_pembayaran' => 'transfer',
             'nama_customer' => 'Customer Test',
+            'nik_ktp' => '1234567890123456',
             'jabatan' => 'Sales Manager',
             'harga_jual' => 120000,
             'discount' => 15,
@@ -127,6 +128,8 @@ class StockOutDiscountTest extends TestCase
 
         $this->actingAs($user)->get(route('stockout.show', $stockOut))
             ->assertOk()
+            ->assertSee('NIK KTP')
+            ->assertSee('1234567890123456')
             ->assertSee('Jabatan')
             ->assertSee('Sales Manager')
             ->assertDontSee('Foto ID Card');

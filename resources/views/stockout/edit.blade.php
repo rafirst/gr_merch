@@ -165,26 +165,30 @@
 
             <section class="stockout-form-section" id="customerSection" aria-labelledby="customerDataTitle">
                 <h3 class="stockout-form-section-title" id="customerDataTitle">Data Customer</h3>
-                <div class="form-row stockout-customer-row">
-                    <div class="form-group">
-                        <label for="namaCustomer">Nama Customer <span class="required-indicator">*</span></label>
-                        <input type="text" name="nama_customer" id="namaCustomer" class="form-control" value="{{ old('nama_customer', $stockOut->nama_customer) }}" maxlength="255" required>
+                <div class="stockout-customer-fields">
+                    <div class="form-row stockout-customer-row stockout-customer-primary-row">
+                        <div class="form-group">
+                            <label for="namaCustomer">Nama Customer <span class="required-indicator">*</span></label>
+                            <input type="text" name="nama_customer" id="namaCustomer" class="form-control" value="{{ old('nama_customer', $stockOut->nama_customer) }}" maxlength="255" required>
+                        </div>
+                        <div class="form-group" id="nikKtpWrap">
+                            <label for="nikKtp" id="nikKtpLabel">NIK KTP <span class="required-indicator" id="nikKtpRequiredIndicator" @if($isEditRetailNonKtpSale) hidden @endif>*</span></label>
+                            <input type="text" name="nik_ktp" id="nikKtp" class="form-control" value="{{ $isEditRetailNonKtpSale ? '' : old('nik_ktp', $stockOut->nik_ktp) }}" minlength="16" maxlength="16" inputmode="numeric" pattern="[0-9]{16}" @readonly($isEditRetailNonKtpSale) @required($stockOut->requiresNikKtp() || $stockOut->isTagMemberSale())>
+                        </div>
+                        <div class="form-group" id="jabatanWrap" @if(! $stockOut->isTagMemberSale()) hidden @endif>
+                            <label for="jabatan">Jabatan <span class="required-indicator">*</span></label>
+                            <input type="text" name="jabatan" id="jabatan" class="form-control" value="{{ old('jabatan', $stockOut->jabatan) }}" maxlength="100" @required($stockOut->isTagMemberSale())>
+                        </div>
+                        <div class="form-group" id="nomorTeleponWrap">
+                            <label for="nomorTelepon">No. Telepon <span class="required-indicator" id="nomorTeleponRequiredIndicator" @if($isEditRetailNonKtpSale) hidden @endif>*</span></label>
+                            <input type="tel" name="nomor_telepon" id="nomorTelepon" class="form-control" value="{{ old('nomor_telepon', $stockOut->nomor_telepon) }}" maxlength="30" inputmode="numeric" pattern="[0-9]*" @readonly($isEditRetailNonKtpSale) @required(! $isEditRetailNonKtpSale)>
+                        </div>
                     </div>
-                    <div class="form-group" id="nikKtpWrap">
-                        <label for="nikKtp" id="nikKtpLabel">NIK KTP <span class="required-indicator" id="nikKtpRequiredIndicator" @if($isEditRetailNonKtpSale) hidden @endif>*</span></label>
-                        <input type="text" name="nik_ktp" id="nikKtp" class="form-control" value="{{ $isEditRetailNonKtpSale ? '' : old('nik_ktp', $stockOut->nik_ktp) }}" minlength="16" maxlength="16" inputmode="numeric" pattern="[0-9]{16}" @readonly($isEditRetailNonKtpSale) @required($stockOut->requiresNikKtp() || $stockOut->isTagMemberSale())>
-                    </div>
-                    <div class="form-group" id="jabatanWrap" @if(! $stockOut->isTagMemberSale()) hidden @endif>
-                        <label for="jabatan">Jabatan <span class="required-indicator">*</span></label>
-                        <input type="text" name="jabatan" id="jabatan" class="form-control" value="{{ old('jabatan', $stockOut->jabatan) }}" maxlength="100" @required($stockOut->isTagMemberSale())>
-                    </div>
-                    <div class="form-group">
-                        <label for="nomorTelepon">No. Telepon <span class="required-indicator" id="nomorTeleponRequiredIndicator" @if($isEditRetailNonKtpSale) hidden @endif>*</span></label>
-                        <input type="tel" name="nomor_telepon" id="nomorTelepon" class="form-control" value="{{ old('nomor_telepon', $stockOut->nomor_telepon) }}" maxlength="30" inputmode="numeric" pattern="[0-9]*" @readonly($isEditRetailNonKtpSale) @required(! $isEditRetailNonKtpSale)>
-                    </div>
-                    <div class="form-group stockout-customer-address">
-                        <label for="alamatCustomer">Alamat <span class="required-indicator" id="alamatCustomerRequiredIndicator" @if($isEditRetailNonKtpSale) hidden @endif>*</span></label>
-                        <textarea name="alamat_customer" id="alamatCustomer" class="form-control" rows="2" maxlength="2000" @readonly($isEditRetailNonKtpSale) @required(! $isEditRetailNonKtpSale)>{{ old('alamat_customer', $stockOut->alamat_customer) }}</textarea>
+                    <div class="form-row stockout-customer-row stockout-customer-contact-row">
+                        <div class="form-group">
+                            <label for="alamatCustomer">Alamat <span class="required-indicator" id="alamatCustomerRequiredIndicator" @if($isEditRetailNonKtpSale) hidden @endif>*</span></label>
+                            <textarea name="alamat_customer" id="alamatCustomer" class="form-control" rows="1" maxlength="2000" @readonly($isEditRetailNonKtpSale) @required(! $isEditRetailNonKtpSale)>{{ old('alamat_customer', $stockOut->alamat_customer) }}</textarea>
+                        </div>
                     </div>
                 </div>
             </section>

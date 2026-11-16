@@ -122,11 +122,16 @@
         @if($stockOut->jenis === 'penjualan')
             <section class="stockout-form-section" aria-labelledby="customerDataTitle">
                 <h3 class="stockout-form-section-title" id="customerDataTitle">Data Customer</h3>
-                <div class="stockout-detail-fields stockout-customer-fields">
-                    <div class="form-group">
-                        <label>Nama Customer</label>
-                        <div class="form-control stockout-readonly-value">{{ $stockOut->nama_customer ?: '-' }}</div>
-                    </div>
+                <div class="stockout-customer-view-fields">
+                    <div class="stockout-customer-view-primary">
+                        <div class="form-group">
+                            <label>Nama Customer</label>
+                            <div class="form-control stockout-readonly-value">{{ $stockOut->nama_customer ?: '-' }}</div>
+                        </div>
+                        <div class="form-group">
+                            <label>NIK KTP</label>
+                            <div class="form-control stockout-readonly-value">{{ $stockOut->nik_ktp ?: '-' }}</div>
+                        </div>
                     @if($stockOut->isTagMemberSale())
                         <div class="form-group">
                             <label>Jabatan</label>
@@ -134,17 +139,22 @@
                         </div>
                     @else
                         <div class="form-group">
-                            <label>NIK KTP</label>
-                            <div class="form-control stockout-readonly-value">{{ $stockOut->nik_ktp ?: '-' }}</div>
+                            <label>No. Telepon</label>
+                            <div class="form-control stockout-readonly-value">{{ $stockOut->nomor_telepon ?: '-' }}</div>
                         </div>
                     @endif
-                    <div class="form-group">
-                        <label>No. Telepon</label>
-                        <div class="form-control stockout-readonly-value">{{ $stockOut->nomor_telepon ?: '-' }}</div>
                     </div>
-                    <div class="form-group stockout-detail-full-width">
-                        <label>Alamat</label>
-                        <div class="form-control stockout-readonly-value stockout-readonly-multiline">{{ $stockOut->alamat_customer ?: '-' }}</div>
+                    <div class="stockout-customer-view-contact{{ $stockOut->isTagMemberSale() ? ' is-tag-member' : '' }}">
+                        @if($stockOut->isTagMemberSale())
+                            <div class="form-group">
+                                <label>No. Telepon</label>
+                                <div class="form-control stockout-readonly-value">{{ $stockOut->nomor_telepon ?: '-' }}</div>
+                            </div>
+                        @endif
+                        <div class="form-group">
+                            <label>Alamat</label>
+                            <div class="form-control stockout-readonly-value stockout-readonly-multiline">{{ $stockOut->alamat_customer ?: '-' }}</div>
+                        </div>
                     </div>
                 </div>
             </section>
@@ -307,6 +317,26 @@
         gap: 0 0.85rem;
     }
 
+    .stockout-customer-view-primary {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0 0.85rem;
+    }
+
+    .stockout-customer-view-contact {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 0 0.85rem;
+    }
+
+    .stockout-customer-view-contact.is-tag-member {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .stockout-detail-card .stockout-customer-view-contact .stockout-readonly-multiline {
+        min-height: 34px;
+    }
+
     .stockout-detail-full-width {
         grid-column: 1 / -1;
     }
@@ -467,6 +497,11 @@
         .stockout-detail-fields,
         .stockout-payment-fields {
             grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .stockout-customer-view-primary,
+        .stockout-customer-view-contact.is-tag-member {
+            grid-template-columns: 1fr;
         }
 
     }
