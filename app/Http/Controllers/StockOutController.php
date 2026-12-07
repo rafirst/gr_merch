@@ -57,6 +57,26 @@ class StockOutController extends Controller
                 return $stockOut;
             })
             ->values();
+        $batchIds = $groupedStockOuts
+            ->pluck('batch_id')
+            ->filter(fn ($batchId): bool => $batchId !== null)
+            ->unique()
+            ->values();
+        $invoiceIdsByBatch = $batchIds->isNotEmpty()
+            ? StockOut::query()
+                ->whereIn('batch_id', $batchIds)
+                ->selectRaw('batch_id, MIN(id) as invoice_id')
+                ->groupBy('batch_id')
+                ->pluck('invoice_id', 'batch_id')
+            : collect();
+
+        $groupedStockOuts->each(function (StockOut $stockOut) use ($invoiceIdsByBatch): void {
+            $invoiceId = $stockOut->batch_id === null
+                ? $stockOut->getKey()
+                : ($invoiceIdsByBatch->get($stockOut->batch_id) ?? $stockOut->getKey());
+            $stockOut->setAttribute('invoice_id', (int) $invoiceId);
+        });
+
         $page = LengthAwarePaginator::resolveCurrentPage();
         $stockOuts = new LengthAwarePaginator(
             $groupedStockOuts->forPage($page, 15)->values(),

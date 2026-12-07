@@ -55,6 +55,29 @@ class StockOutPaymentProofTest extends TestCase
             ->assertSee('IM-93');
     }
 
+    public function test_index_shows_invoice_number_for_single_and_batched_transactions(): void
+    {
+        $cabang = $this->createCabang('C01');
+        $admin = $this->createUser('admin_ho', null);
+        $single = $this->createStockOut($cabang, $admin, 'approved');
+        $firstBatchRow = $this->createStockOut($cabang, $admin, 'approved', 'batch-invoice');
+        $this->createStockOut($cabang, $admin, 'approved', 'batch-invoice');
+
+        $this->actingAs($admin)->get(route('stockout.index'))
+            ->assertOk()
+            ->assertSee('NO. TRANSAKSI')
+            ->assertSee('#'.str_pad((string) $single->id, 6, '0', STR_PAD_LEFT))
+            ->assertSee('#'.str_pad((string) $firstBatchRow->id, 6, '0', STR_PAD_LEFT))
+            ->assertViewHas('stockOuts', function ($stockOuts) use ($firstBatchRow): bool {
+                $batchRow = $stockOuts->getCollection()->firstWhere('batch_id', 'batch-invoice');
+
+                return $batchRow !== null
+                    && $batchRow->invoice_id === $firstBatchRow->id
+                    && $batchRow->item_count === 2
+                    && $stockOuts->total() === 2;
+            });
+    }
+
     public function test_index_type_filter_lists_and_filters_supported_transaction_types(): void
     {
         $cabang = $this->createCabang('C01');

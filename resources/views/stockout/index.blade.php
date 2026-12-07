@@ -27,7 +27,7 @@
     </div>
     <div class="card-body p-0">
         <table class="table table-striped mb-0 stockout-table">
-            <thead><tr><th>ITEM</th><th>REFERENSI</th><th>CABANG</th><th>JENIS</th><th>STATUS</th><th>AKSI</th></tr></thead>
+            <thead><tr><th>ITEM</th><th>NO. TRANSAKSI</th><th>REFERENSI</th><th>CABANG</th><th>JENIS</th><th>STATUS</th><th>AKSI</th></tr></thead>
             <tbody>
                 @forelse($stockOuts as $row)
                     <tr>
@@ -39,6 +39,7 @@
                                 @endif
                             </div>
                         </td>
+                        <td>#{{ str_pad((string) $row->invoice_id, 6, '0', STR_PAD_LEFT) }}</td>
                         <td>
                             @php($reference = match ($row->jenis) {
                                 'penjualan' => $row->nama_customer ?: '-',
@@ -83,7 +84,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="text-center text-muted">Belum ada data barang keluar.</td></tr>
+                    <tr><td colspan="7" class="text-center text-muted">Belum ada data barang keluar.</td></tr>
                 @endforelse
             </tbody>
         </table>
@@ -247,23 +248,30 @@
     }
 
     .stockout-table th:nth-child(1) {
-        width: 24%;
+        width: 20%;
     }
 
     .stockout-table th:nth-child(2) {
-        width: 20%;
+        width: 14%;
     }
 
     .stockout-table th:nth-child(3) {
-        width: 20%;
+        width: 16%;
     }
 
-    .stockout-table th:nth-child(4),
+    .stockout-table th:nth-child(4) {
+        width: 16%;
+    }
+
     .stockout-table th:nth-child(5) {
-        width: 11%;
+        width: 10%;
     }
 
     .stockout-table th:nth-child(6) {
+        width: 10%;
+    }
+
+    .stockout-table th:nth-child(7) {
         width: 14%;
     }
 
