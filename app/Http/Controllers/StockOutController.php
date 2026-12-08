@@ -452,7 +452,7 @@ class StockOutController extends Controller
             ],
             'pic_penjualan' => 'nullable|string|max:255',
             'discount' => 'required_if:jenis,penjualan|nullable|in:member,retail,retail_non_ktp',
-            'paket_bundling' => 'required_if:jenis,DO|nullable|in:paket_a,paket_b,paket_c',
+            'paket_bundling' => 'required_if:jenis,DO|nullable|in:paket_a,paket_b,paket_c,paket_d,paket_e,paket_f,paket_g,paket_h,paket_i',
             'tanggal' => 'required|date',
             'keterangan' => 'nullable|string|max:255',
         ]);

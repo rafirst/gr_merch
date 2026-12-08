@@ -21,6 +21,12 @@
         'paket_a' => 'Paket A [ Racing Cap + Umbrella ]',
         'paket_b' => 'Paket B [ T-Shirt + Tumbler ]',
         'paket_c' => 'Paket C [ Softshell Jacket + Mechanic ]',
+        'paket_d' => '1x Foldable Umbrella',
+        'paket_e' => '1x Racing Cap',
+        'paket_f' => '1x T-Shirt',
+        'paket_g' => '1x Tumbler',
+        'paket_h' => '1x Jacket',
+        'paket_i' => '1x Mechanic',
         default => '-',
     } : '-';
     $jenisBayarLabel = $isStockOut ? match ($record->jenis_pembayaran ?? null) {

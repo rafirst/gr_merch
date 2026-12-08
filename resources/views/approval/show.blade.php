@@ -111,6 +111,12 @@
             'paket_a' => 'Paket A',
             'paket_b' => 'Paket B',
             'paket_c' => 'Paket C',
+            'paket_d' => '1x Foldable Umbrella',
+            'paket_e' => '1x Racing Cap',
+            'paket_f' => '1x T-Shirt',
+            'paket_g' => '1x Tumbler',
+            'paket_h' => '1x Jacket',
+            'paket_i' => '1x Mechanic',
             default => '-',
         };
         $paymentDisplay = match ($stockOut->jenis_pembayaran) {

@@ -151,6 +151,12 @@
                         <option value="paket_a" @selected($stockOut->paket_bundling === 'paket_a')>Paket A [ 1x Racing Cap + 1x Umbrella ]</option>
                         <option value="paket_b" @selected($stockOut->paket_bundling === 'paket_b')>Paket B [ 1x T-Shirt + 1x Tumbler ]</option>
                         <option value="paket_c" @selected($stockOut->paket_bundling === 'paket_c')>Paket C [ 1x Softshell Jacket + 1x Mechanic ]</option>
+                        <option value="paket_d" @selected($stockOut->paket_bundling === 'paket_d')>1x Foldable Umbrella</option>
+                        <option value="paket_e" @selected($stockOut->paket_bundling === 'paket_e')>1x Racing Cap</option>
+                        <option value="paket_f" @selected($stockOut->paket_bundling === 'paket_f')>1x T-Shirt</option>
+                        <option value="paket_g" @selected($stockOut->paket_bundling === 'paket_g')>1x Tumbler</option>
+                        <option value="paket_h" @selected($stockOut->paket_bundling === 'paket_h')>1x Jacket</option>
+                        <option value="paket_i" @selected($stockOut->paket_bundling === 'paket_i')>1x Mechanic</option>
                     </select>
                 </div>
             </div>

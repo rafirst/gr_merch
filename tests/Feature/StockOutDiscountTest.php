@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\VerifyCsrfToken;
 use App\Models\Cabang;
 use App\Models\Item;
 use App\Models\StockOut;
@@ -144,6 +145,12 @@ class StockOutDiscountTest extends TestCase
             ->assertSee('TAG Member')
             ->assertSee('Retail - KTP')
             ->assertSee('Retail - Non KTP')
+            ->assertSee('1x Foldable Umbrella')
+            ->assertSee('1x Racing Cap')
+            ->assertSee('1x T-Shirt')
+            ->assertSee('1x Tumbler')
+            ->assertSee('1x Jacket')
+            ->assertSee('1x Mechanic')
             ->assertSee('name="jabatan"', false)
             ->assertSee('name="nik_ktp"', false)
             ->assertDontSee('name="id_card"', false)
@@ -153,6 +160,36 @@ class StockOutDiscountTest extends TestCase
             ->assertSee("const dpp = jenisSelect.value === 'DO' ? subtotal : total;", false)
             ->assertSee('Math.round(dpp * 0.11)', false)
             ->assertSee('id="previewDiscountRow"', false);
+    }
+
+    public function test_each_new_bundle_option_is_accepted_for_do_stock_outs(): void
+    {
+        [$user, $item] = $this->createSaleContext();
+        $bundleOptions = ['paket_d', 'paket_e', 'paket_f', 'paket_g', 'paket_h', 'paket_i'];
+        $this->withoutMiddleware(VerifyCsrfToken::class);
+
+        foreach ($bundleOptions as $bundleOption) {
+            $this->actingAs($user)->post(route('stockout.store'), [
+                'item_id' => [$item->id],
+                'jumlah' => [1],
+                'jenis' => 'DO',
+                'nomor_spk' => 'SPK-BUNDLE',
+                'paket_bundling' => $bundleOption,
+                'tanggal' => now()->toDateString(),
+            ])->assertRedirect(route('stockout.index'));
+
+            $this->assertDatabaseHas('stock_outs', [
+                'item_id' => $item->id,
+                'paket_bundling' => $bundleOption,
+            ]);
+        }
+
+        $this->assertSame(4, $item->fresh()->stok_items);
+
+        $stockOut = StockOut::where('paket_bundling', 'paket_i')->firstOrFail();
+        $this->actingAs($user)->get(route('stockout.show', $stockOut))
+            ->assertOk()
+            ->assertSee('1x Mechanic');
     }
 
     public function test_create_form_makes_customer_contact_fields_readonly_for_retail_non_ktp(): void
