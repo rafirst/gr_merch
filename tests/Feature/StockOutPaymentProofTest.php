@@ -78,6 +78,43 @@ class StockOutPaymentProofTest extends TestCase
             });
     }
 
+    public function test_index_search_matches_displayed_invoice_number_for_single_and_batched_transactions(): void
+    {
+        $cabang = $this->createCabang('C01');
+        $admin = $this->createUser('admin_ho', null);
+        $single = $this->createStockOut($cabang, $admin, 'approved');
+        $firstBatchRow = $this->createStockOut($cabang, $admin, 'approved', 'batch-search-invoice');
+        $secondBatchRow = $this->createStockOut($cabang, $admin, 'approved', 'batch-search-invoice');
+
+        $this->actingAs($admin)->get(route('stockout.index', [
+            'search' => '#'.str_pad((string) $single->id, 6, '0', STR_PAD_LEFT),
+        ]))
+            ->assertOk()
+            ->assertViewHas('stockOuts', function ($stockOuts) use ($single): bool {
+                return $stockOuts->total() === 1
+                    && $stockOuts->getCollection()->first()->id === $single->id;
+            });
+
+        $this->actingAs($admin)->get(route('stockout.index', [
+            'search' => str_pad((string) $firstBatchRow->id, 6, '0', STR_PAD_LEFT),
+        ]))
+            ->assertOk()
+            ->assertViewHas('stockOuts', function ($stockOuts) use ($firstBatchRow): bool {
+                $result = $stockOuts->getCollection()->first();
+
+                return $stockOuts->total() === 1
+                    && $result !== null
+                    && $result->batch_id === $firstBatchRow->batch_id
+                    && $result->invoice_id === $firstBatchRow->id;
+            });
+
+        $this->actingAs($admin)->get(route('stockout.index', [
+            'search' => str_pad((string) $secondBatchRow->id, 6, '0', STR_PAD_LEFT),
+        ]))
+            ->assertOk()
+            ->assertViewHas('stockOuts', fn ($stockOuts): bool => $stockOuts->isEmpty());
+    }
+
     public function test_index_type_filter_lists_and_filters_supported_transaction_types(): void
     {
         $cabang = $this->createCabang('C01');

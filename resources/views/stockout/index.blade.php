@@ -5,7 +5,7 @@
 <div class="card">
     <div class="card-header stockout-card-header">
         <form class="form-inline stockout-filter-form" method="GET">
-            <input type="text" name="search" class="form-control" placeholder="Cari customer/referensi/item" value="{{ request('search') }}">
+            <input type="text" name="search" class="form-control" placeholder="Type Something ..." value="{{ request('search') }}">
             <select name="jenis" class="form-control mr-2" onchange="this.form.submit()">
                 <option value="">Semua Jenis</option>
                 <option value="penjualan" {{ request('jenis') == 'penjualan' ? 'selected' : '' }}>Penjualan</option>

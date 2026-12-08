@@ -45,6 +45,17 @@ class StockOutController extends Controller
                         $itemQuery->where('nama_items', 'like', "%{$search}%")
                             ->orWhere('kode_items', 'like', "%{$search}%");
                     });
+
+                $invoiceSearch = trim($search);
+                if (preg_match('/^#?\d+$/', $invoiceSearch) === 1) {
+                    $invoiceSearch = ltrim(ltrim($invoiceSearch, '#'), '0');
+                    $invoiceSearch = $invoiceSearch === '' ? '0' : $invoiceSearch;
+
+                    $searchQuery->orWhereRaw(
+                        'CAST(CASE WHEN stock_outs.batch_id IS NULL THEN stock_outs.id ELSE (SELECT MIN(invoice_rows.id) FROM stock_outs AS invoice_rows WHERE invoice_rows.batch_id = stock_outs.batch_id) END AS CHAR) LIKE ?',
+                        ["%{$invoiceSearch}%"]
+                    );
+                }
             });
         }
 
