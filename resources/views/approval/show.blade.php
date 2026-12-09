@@ -117,6 +117,8 @@
             'paket_g' => '1x Tumbler',
             'paket_h' => '1x Jacket',
             'paket_i' => '1x Mechanic',
+            'paket_j' => '1x Kalender Dinding',
+            'paket_k' => '1x Kalender Meja',
             default => '-',
         };
         $paymentDisplay = match ($stockOut->jenis_pembayaran) {

@@ -29,6 +29,12 @@ class DashboardController extends Controller
             $stockOutQuery->where('cabang_id', $user->cabang_id);
         }
 
+        if ($user->isMra()) {
+            $itemQuery->whereIn('kode_items', Item::MRA_ISSUABLE_CODES);
+            $stockInQuery->whereHas('item', fn ($query) => $query->whereIn('kode_items', Item::MRA_ISSUABLE_CODES));
+            $stockOutQuery->whereHas('item', fn ($query) => $query->whereIn('kode_items', Item::MRA_ISSUABLE_CODES));
+        }
+
         $totalItems = (clone $itemQuery)->count();
         $totalStok = (clone $itemQuery)->sum('stok_items');
         $pendingApproval = (clone $stockOutQuery)->where('status', 'pending')->count();
@@ -61,10 +67,13 @@ class DashboardController extends Controller
             ->take(5)
             ->get();
 
-        $stockItems = Item::query()
+        $stockItemsQuery = Item::query()
             ->with('cabang')
             ->orderBy('nama_items')
-            ->get()
+            ->when($user->isMra(), fn ($query) => $query
+                ->where('cabang_id', $user->cabang_id)
+                ->whereIn('kode_items', Item::MRA_ISSUABLE_CODES));
+        $stockItems = $stockItemsQuery->get()
             ->groupBy(fn (Item $item): string => json_encode([$item->kode_items, $item->nama_items], JSON_UNESCAPED_UNICODE))
             ->map(fn ($items): array => [
                 'item' => $items->first(),
@@ -106,10 +115,21 @@ class DashboardController extends Controller
 
     public function showStock(Item $item)
     {
+        /** @var User $user */
+        $user = Auth::user();
+
+        if ($user->isMra() && (
+            $item->cabang_id !== $user->cabang_id
+            || ! in_array($item->kode_items, Item::MRA_ISSUABLE_CODES, true)
+        )) {
+            abort(403, 'MRA hanya dapat melihat stok item yang diizinkan.');
+        }
+
         $item->load('cabang');
         $stockByCabang = Item::with('cabang')
             ->where('kode_items', $item->kode_items)
             ->where('nama_items', $item->nama_items)
+            ->when($user->isMra(), fn ($query) => $query->where('cabang_id', $user->cabang_id))
             ->orderBy('cabang_id')
             ->get();
         $totalStock = (int) $stockByCabang->sum('stok_items');

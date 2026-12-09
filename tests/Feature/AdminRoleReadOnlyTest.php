@@ -356,6 +356,46 @@ class AdminRoleReadOnlyTest extends TestCase
             ->assertSessionHasNoErrors();
     }
 
+    public function test_administrator_must_assign_a_branch_to_an_mra_account(): void
+    {
+        $administrator = $this->createUser('admin_ho', null);
+        $branch = $this->createCabang('MRA');
+
+        $this->actingAs($administrator)->get(route('users.create'))->assertOk()
+            ->assertSee('value="mra"', false)
+            ->assertSee('>MRA</option>', false);
+
+        $this->withoutMiddleware(VerifyCsrfToken::class)
+            ->post(route('users.store'), [
+                'name' => 'MRA User',
+                'username' => 'mra-user',
+                'password' => 'password123',
+                'password_confirmation' => 'password123',
+                'role' => 'mra',
+                'cabang_id' => '',
+            ])->assertSessionHasErrors('cabang_id');
+
+        $this->assertDatabaseMissing('users', ['username' => 'mra-user']);
+
+        $this->post(route('users.store'), [
+            'name' => 'MRA User',
+            'username' => 'mra-user',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'role' => 'mra',
+            'cabang_id' => $branch->id,
+        ])->assertRedirect(route('users.index'))
+            ->assertSessionHasNoErrors();
+
+        $mra = User::where('username', 'mra-user')->firstOrFail();
+        $this->assertSame($branch->id, $mra->cabang_id);
+        $this->assertTrue($mra->isMra());
+        $this->assertFalse($mra->canViewAllData());
+
+        $this->get(route('users.index'))->assertOk()->assertSee('MRA');
+        $this->get(route('users.show', $mra))->assertOk()->assertSee('MRA');
+    }
+
     public function test_admin_role_keeps_the_selected_branch_when_created_and_updated(): void
     {
         $administrator = $this->createUser('admin_ho', null);

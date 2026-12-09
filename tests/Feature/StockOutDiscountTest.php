@@ -2,9 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Exports\HistoryExport;
+use App\Exports\ItemsExport;
+use App\Exports\StockItemsExport;
 use App\Http\Middleware\VerifyCsrfToken;
 use App\Models\Cabang;
 use App\Models\Item;
+use App\Models\StockIn;
 use App\Models\StockOut;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -151,6 +155,8 @@ class StockOutDiscountTest extends TestCase
             ->assertSee('1x Tumbler')
             ->assertSee('1x Jacket')
             ->assertSee('1x Mechanic')
+            ->assertSee('1x Kalender Dinding')
+            ->assertSee('1x Kalender Meja')
             ->assertSee('name="jabatan"', false)
             ->assertSee('name="nik_ktp"', false)
             ->assertDontSee('name="id_card"', false)
@@ -162,10 +168,231 @@ class StockOutDiscountTest extends TestCase
             ->assertSee('id="previewDiscountRow"', false);
     }
 
+    public function test_mra_create_form_only_lists_allowed_items_from_its_branch(): void
+    {
+        [$mra, $branch] = $this->createMraContext();
+        $calendarWall = $this->createItemForBranch($branch, 'KD-TAG-26');
+        $calendarDesk = $this->createItemForBranch($branch, 'KM-TAG-26');
+        $otherItem = $this->createItemForBranch($branch, 'OTHER-001');
+        $otherBranch = $this->createBranch('MRA2');
+        $sameCodeAtOtherBranch = $this->createItemForBranch($otherBranch, 'KD-TAG-26');
+
+        $this->actingAs($mra)->get(route('stockout.create'))
+            ->assertOk()
+            ->assertSee('data-item-id="'.$calendarWall->id.'"', false)
+            ->assertSee('data-item-id="'.$calendarDesk->id.'"', false)
+            ->assertDontSee('data-item-id="'.$otherItem->id.'"', false)
+            ->assertDontSee('data-item-id="'.$sameCodeAtOtherBranch->id.'"', false);
+    }
+
+    public function test_mra_item_stockin_and_dashboard_lists_only_its_two_calendar_items(): void
+    {
+        [$mra, $branch] = $this->createMraContext();
+        $calendarWall = $this->createItemForBranch($branch, 'KD-TAG-26');
+        $calendarDesk = $this->createItemForBranch($branch, 'KM-TAG-26');
+        $otherItem = $this->createItemForBranch($branch, 'OTHER-001');
+
+        foreach ([$calendarWall, $calendarDesk, $otherItem] as $item) {
+            StockIn::create([
+                'item_id' => $item->id,
+                'cabang_id' => $branch->id,
+                'jumlah' => 1,
+                'tanggal' => now()->toDateString(),
+                'user_id' => $mra->id,
+            ]);
+        }
+
+        $this->actingAs($mra)->get(route('items.index'))
+            ->assertOk()
+            ->assertSee('KD-TAG-26')
+            ->assertSee('KM-TAG-26')
+            ->assertDontSee('OTHER-001');
+
+        $this->get(route('stockin.index'))
+            ->assertOk()
+            ->assertSee('KD-TAG-26')
+            ->assertSee('KM-TAG-26')
+            ->assertDontSee('OTHER-001');
+
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('KD-TAG-26')
+            ->assertSee('KM-TAG-26')
+            ->assertDontSee('OTHER-001');
+
+        $this->assertSame(
+            ['KD-TAG-26', 'KM-TAG-26'],
+            (new ItemsExport)->collection()->pluck('kode_items')->all(),
+        );
+        $this->assertSame(
+            ['KD-TAG-26', 'KM-TAG-26'],
+            (new StockItemsExport)->collection()->pluck('kode_items')->all(),
+        );
+    }
+
+    public function test_mra_history_and_stockout_index_only_show_its_own_allowed_transactions(): void
+    {
+        [$mra, $branch] = $this->createMraContext();
+        $calendarWall = $this->createItemForBranch($branch, 'KD-TAG-26');
+        $otherItem = $this->createItemForBranch($branch, 'OTHER-001');
+        $crc = User::create([
+            'name' => 'CRC User',
+            'username' => 'crc-'.uniqid(),
+            'password' => 'password',
+            'role' => 'staff_cabang',
+            'cabang_id' => $branch->id,
+        ]);
+        $mraTransaction = StockOut::create([
+            'item_id' => $calendarWall->id,
+            'cabang_id' => $branch->id,
+            'jumlah' => 1,
+            'jenis' => 'penjualan',
+            'nama_customer' => 'MRA Own Transaction',
+            'status' => 'approved',
+            'tanggal' => now()->toDateString(),
+            'user_id' => $mra->id,
+        ]);
+        $crcTransaction = StockOut::create([
+            'item_id' => $calendarWall->id,
+            'cabang_id' => $branch->id,
+            'jumlah' => 1,
+            'jenis' => 'penjualan',
+            'nama_customer' => 'CRC Other Transaction',
+            'status' => 'approved',
+            'tanggal' => now()->toDateString(),
+            'user_id' => $crc->id,
+        ]);
+        StockOut::create([
+            'item_id' => $otherItem->id,
+            'cabang_id' => $branch->id,
+            'jumlah' => 1,
+            'jenis' => 'penjualan',
+            'nama_customer' => 'MRA Disallowed Item Transaction',
+            'status' => 'approved',
+            'tanggal' => now()->toDateString(),
+            'user_id' => $mra->id,
+        ]);
+
+        $this->actingAs($mra);
+        $this->assertSame(
+            [$mraTransaction->id],
+            (new HistoryExport(['tipe' => 'out']))->collection()->pluck('id')->all(),
+        );
+
+        $this->actingAs($mra)->get(route('stockout.index'))
+            ->assertOk()
+            ->assertSee('MRA Own Transaction')
+            ->assertDontSee('CRC Other Transaction')
+            ->assertDontSee('MRA Disallowed Item Transaction');
+
+        $historyResponse = $this->get(route('history.index', ['tipe' => 'out']));
+        $historyResponse
+            ->assertOk()
+            ->assertSee('of 1 results');
+
+        $this->get(route('history.show', ['type' => 'out', 'id' => $crcTransaction->id]))
+            ->assertForbidden();
+
+        $this->get(route('stockout.show', $crcTransaction))
+            ->assertForbidden();
+
+        $this->get(route('history.show', ['type' => 'out', 'id' => $mraTransaction->id]))
+            ->assertOk();
+    }
+
+    public function test_mra_stockin_detail_only_shows_its_own_records_for_allowed_items(): void
+    {
+        [$mra, $branch] = $this->createMraContext();
+        $calendarWall = $this->createItemForBranch($branch, 'KD-TAG-26');
+        $crc = User::create([
+            'name' => 'CRC User',
+            'username' => 'crc-'.uniqid(),
+            'password' => 'password',
+            'role' => 'staff_cabang',
+            'cabang_id' => $branch->id,
+        ]);
+        $ownStockIn = StockIn::create([
+            'item_id' => $calendarWall->id,
+            'cabang_id' => $branch->id,
+            'jumlah' => 1,
+            'tanggal' => now()->toDateString(),
+            'sumber' => 'MRA source',
+            'user_id' => $mra->id,
+        ]);
+        $crcStockIn = StockIn::create([
+            'item_id' => $calendarWall->id,
+            'cabang_id' => $branch->id,
+            'jumlah' => 2,
+            'tanggal' => now()->toDateString(),
+            'sumber' => 'CRC source',
+            'user_id' => $crc->id,
+        ]);
+
+        $this->actingAs($mra)->get(route('stockin.index'))
+            ->assertOk()
+            ->assertSee(route('stockin.show', $ownStockIn), false)
+            ->assertDontSee(route('stockin.show', $crcStockIn), false);
+
+        $this->get(route('stockin.show', $crcStockIn))
+            ->assertForbidden();
+
+        $this->get(route('stockin.show', $ownStockIn))
+            ->assertOk()
+            ->assertSee('MRA source')
+            ->assertDontSee('CRC source');
+    }
+
+    public function test_mra_cannot_issue_an_item_with_an_unlisted_code(): void
+    {
+        [$mra, $branch] = $this->createMraContext();
+        $allowedItem = $this->createItemForBranch($branch, 'KD-TAG-26');
+        $unlistedItem = $this->createItemForBranch($branch, 'OTHER-001');
+        $this->withoutMiddleware(VerifyCsrfToken::class);
+
+        $this->actingAs($mra)->post(route('stockout.store'), $this->salePayload($unlistedItem, 'retail_non_ktp'))
+            ->assertSessionHasErrors('item_id');
+
+        $this->assertDatabaseMissing('stock_outs', ['item_id' => $unlistedItem->id]);
+        $this->assertSame(10, $unlistedItem->fresh()->stok_items);
+
+        $this->post(route('stockout.store'), $this->salePayload($allowedItem, 'retail_non_ktp'))
+            ->assertRedirect(route('stockout.index'));
+
+        $this->assertDatabaseHas('stock_outs', [
+            'item_id' => $allowedItem->id,
+            'user_id' => $mra->id,
+        ]);
+        $this->assertSame(8, $allowedItem->fresh()->stok_items);
+    }
+
+    public function test_mra_cannot_update_a_stockout_to_an_item_with_an_unlisted_code(): void
+    {
+        [$mra, $branch] = $this->createMraContext();
+        $allowedItem = $this->createItemForBranch($branch, 'KD-TAG-26');
+        $unlistedItem = $this->createItemForBranch($branch, 'OTHER-001');
+        $stockOut = StockOut::create([
+            'item_id' => $allowedItem->id,
+            'cabang_id' => $branch->id,
+            'jumlah' => 1,
+            'jenis' => 'penjualan',
+            'status' => 'pending',
+            'tanggal' => now()->toDateString(),
+            'user_id' => $mra->id,
+        ]);
+        $this->withoutMiddleware(VerifyCsrfToken::class);
+
+        $this->actingAs($mra)->put(route('stockout.update', $stockOut), [
+            'item_id' => [$unlistedItem->id],
+            'jumlah' => [1],
+        ])->assertSessionHasErrors('item_id');
+
+        $this->assertSame($allowedItem->id, $stockOut->fresh()->item_id);
+    }
+
     public function test_each_new_bundle_option_is_accepted_for_do_stock_outs(): void
     {
         [$user, $item] = $this->createSaleContext();
-        $bundleOptions = ['paket_d', 'paket_e', 'paket_f', 'paket_g', 'paket_h', 'paket_i'];
+        $bundleOptions = ['paket_d', 'paket_e', 'paket_f', 'paket_g', 'paket_h', 'paket_i', 'paket_j', 'paket_k'];
         $this->withoutMiddleware(VerifyCsrfToken::class);
 
         foreach ($bundleOptions as $bundleOption) {
@@ -184,12 +411,22 @@ class StockOutDiscountTest extends TestCase
             ]);
         }
 
-        $this->assertSame(4, $item->fresh()->stok_items);
+        $this->assertSame(2, $item->fresh()->stok_items);
 
         $stockOut = StockOut::where('paket_bundling', 'paket_i')->firstOrFail();
         $this->actingAs($user)->get(route('stockout.show', $stockOut))
             ->assertOk()
             ->assertSee('1x Mechanic');
+
+        foreach ([
+            'paket_j' => '1x Kalender Dinding',
+            'paket_k' => '1x Kalender Meja',
+        ] as $bundleOption => $bundleLabel) {
+            $stockOut = StockOut::where('paket_bundling', $bundleOption)->firstOrFail();
+            $this->get(route('stockout.show', $stockOut))
+                ->assertOk()
+                ->assertSee($bundleLabel);
+        }
     }
 
     public function test_create_form_makes_customer_contact_fields_readonly_for_retail_non_ktp(): void
@@ -383,5 +620,41 @@ class StockOutDiscountTest extends TestCase
             'discount' => $discount,
             'tanggal' => now()->toDateString(),
         ];
+    }
+
+    /** @return array{0: User, 1: Cabang} */
+    private function createMraContext(): array
+    {
+        $branch = $this->createBranch('MRA1');
+        $user = User::create([
+            'name' => 'MRA User',
+            'username' => 'mra-'.uniqid(),
+            'password' => 'password',
+            'role' => 'mra',
+            'cabang_id' => $branch->id,
+        ]);
+
+        return [$user, $branch];
+    }
+
+    private function createBranch(string $code): Cabang
+    {
+        return Cabang::create([
+            'kode_cabang' => $code,
+            'nama_cabang' => 'Cabang '.$code,
+        ]);
+    }
+
+    private function createItemForBranch(Cabang $branch, string $code): Item
+    {
+        return Item::create([
+            'kode_items' => $code,
+            'nama_items' => 'Item '.$code,
+            'kategori' => 'jacket',
+            'harga_items' => 100000,
+            'harga_jual' => 120000,
+            'stok_items' => 10,
+            'cabang_id' => $branch->id,
+        ]);
     }
 }

@@ -22,6 +22,10 @@ class StockItemsExport implements FromCollection, WithHeadings, WithMapping
             $query->where('cabang_id', $user->cabang_id);
         }
 
+        if ($user->isMra()) {
+            $query->whereIn('kode_items', Item::MRA_ISSUABLE_CODES);
+        }
+
         return $query->orderBy('nama_items')->get();
     }
 

@@ -73,7 +73,7 @@
                             <tr>
                                 <td>{{ $user->name }}</td>
                                 <td>{{ $user->username }}</td>
-                                <td>{{ ucfirst(str_replace('_', ' ', $user->role)) }}</td>
+                                <td>{{ $user->roleLabel() }}</td>
                             </tr>
                         @empty
                             <tr><td colspan="3" class="text-center text-muted">Belum ada user pada cabang ini.</td></tr>

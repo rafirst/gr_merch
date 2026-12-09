@@ -24,6 +24,10 @@ class ItemController extends Controller
             $query->where('cabang_id', $request->cabang_id);
         }
 
+        if ($user->isMra()) {
+            $query->whereIn('kode_items', Item::MRA_ISSUABLE_CODES);
+        }
+
         if ($request->filled('search')) {
             $s = $request->search;
             $query->where(function ($q) use ($s) {
@@ -163,6 +167,10 @@ class ItemController extends Controller
         $user = Auth::user();
         if (! $user->canViewAllData() && $item->cabang_id !== $user->cabang_id) {
             abort(403, 'Anda tidak memiliki akses ke item cabang lain.');
+        }
+
+        if ($user->isMra() && ! in_array($item->kode_items, Item::MRA_ISSUABLE_CODES, true)) {
+            abort(403, 'MRA hanya dapat melihat item yang diizinkan.');
         }
     }
 

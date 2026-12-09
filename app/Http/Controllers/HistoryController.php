@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Item;
 use App\Models\StockIn;
 use App\Models\StockInEditRequest;
 use App\Models\StockOut;
@@ -19,6 +20,7 @@ class HistoryController extends Controller
         if ($type === 'in') {
             $record = StockIn::with(['item', 'cabang', 'user'])->findOrFail($id);
             $this->authorizeCabang($user, $record->cabang_id);
+            $this->authorizeMraHistoryRecord($user, $record->user_id, $record->item?->kode_items);
 
             return view('history.show', compact('type', 'record'));
         }
@@ -26,6 +28,7 @@ class HistoryController extends Controller
         if ($type === 'out') {
             $record = StockOut::with(['item', 'cabang', 'user', 'approver'])->findOrFail($id);
             $this->authorizeCabang($user, $record->cabang_id);
+            $this->authorizeMraHistoryRecord($user, $record->user_id, $record->item?->kode_items);
 
             return view('history.show', compact('type', 'record'));
         }
@@ -33,6 +36,7 @@ class HistoryController extends Controller
         if ($type === 'approval-out') {
             $record = StockOut::with(['item', 'cabang', 'user', 'approver'])->findOrFail($id);
             $this->authorizeCabang($user, $record->cabang_id);
+            $this->authorizeMraHistoryRecord($user, $record->user_id, $record->item?->kode_items);
 
             return view('history.show', compact('type', 'record'));
         }
@@ -46,6 +50,11 @@ class HistoryController extends Controller
             } elseif (! $user->canViewAllData()) {
                 abort(403, 'Anda tidak memiliki akses ke histori cabang lain.');
             }
+            $this->authorizeMraHistoryRecord(
+                $user,
+                $record->requested_by,
+                $record->oldItem?->kode_items,
+            );
 
             return view('history.show', compact('type', 'record'));
         }
@@ -66,9 +75,15 @@ class HistoryController extends Controller
             ->selectRaw('id, item_id, cabang_id, jumlah, tanggal, user_id, "out" as tipe, jenis, status')
             ->when(! $user->canViewAllData(), fn ($q) => $q->where('cabang_id', $user->cabang_id));
 
+        if ($user->isMra()) {
+            $inQuery->where('user_id', $user->id)
+                ->whereHas('item', fn ($query) => $query->whereIn('kode_items', Item::MRA_ISSUABLE_CODES));
+            $outQuery->where('user_id', $user->id)
+                ->whereHas('item', fn ($query) => $query->whereIn('kode_items', Item::MRA_ISSUABLE_CODES));
+        }
+
         if ($request->filled('tipe') && $request->tipe === 'in') {
-            $riwayat = StockIn::with(['item', 'cabang', 'user'])
-                ->when(! $user->canViewAllData(), fn ($q) => $q->where('cabang_id', $user->cabang_id))
+            $riwayat = (clone $inQuery)
                 ->when($request->filled('item'), fn ($q) => $q->whereHas('item', fn ($qq) => $qq->where('nama_items', 'like', '%'.$request->item.'%')))
                 ->when($request->filled('dari'), fn ($q) => $q->whereDate('tanggal', '>=', $request->dari))
                 ->when($request->filled('sampai'), fn ($q) => $q->whereDate('tanggal', '<=', $request->sampai))
@@ -78,8 +93,7 @@ class HistoryController extends Controller
         }
 
         if ($request->filled('tipe') && $request->tipe === 'out') {
-            $riwayat = StockOut::with('item')
-                ->when(! $user->canViewAllData(), fn ($q) => $q->where('cabang_id', $user->cabang_id))
+            $riwayat = (clone $outQuery)
                 ->when($request->filled('item'), fn ($q) => $q->whereHas('item', fn ($qq) => $qq->where('nama_items', 'like', '%'.$request->item.'%')))
                 ->when($request->filled('jenis'), fn ($q) => $q->where('jenis', $request->jenis))
                 ->when($request->filled('dari'), fn ($q) => $q->whereDate('tanggal', '>=', $request->dari))
@@ -94,6 +108,9 @@ class HistoryController extends Controller
                 ->whereIn('status', ['approved', 'rejected'])
                 ->whereNotNull('approved_by')
                 ->when(! $user->canViewAllData(), fn ($q) => $q->where('cabang_id', $user->cabang_id))
+                ->when($user->isMra(), fn ($q) => $q
+                    ->where('user_id', $user->id)
+                    ->whereHas('item', fn ($itemQuery) => $itemQuery->whereIn('kode_items', Item::MRA_ISSUABLE_CODES)))
                 ->when($request->filled('item'), fn ($q) => $q->whereHas('item', fn ($qq) => $qq->where('nama_items', 'like', '%'.$request->item.'%')))
                 ->when($request->filled('dari'), fn ($q) => $q->whereDate('approved_at', '>=', $request->dari))
                 ->when($request->filled('sampai'), fn ($q) => $q->whereDate('approved_at', '<=', $request->sampai))
@@ -114,6 +131,9 @@ class HistoryController extends Controller
             $stockInApprovals = StockInEditRequest::with(['oldItem.cabang', 'newItem', 'requester', 'approver'])
                 ->whereIn('status', ['approved', 'rejected'])
                 ->when(! $user->canViewAllData(), fn ($q) => $q->whereHas('oldItem', fn ($qq) => $qq->where('cabang_id', $user->cabang_id)))
+                ->when($user->isMra(), fn ($q) => $q
+                    ->where('requested_by', $user->id)
+                    ->whereHas('oldItem', fn ($itemQuery) => $itemQuery->whereIn('kode_items', Item::MRA_ISSUABLE_CODES)))
                 ->when($request->filled('item'), fn ($q) => $q->whereHas('oldItem', fn ($qq) => $qq->where('nama_items', 'like', '%'.$request->item.'%')))
                 ->when($request->filled('dari'), fn ($q) => $q->whereDate('approved_at', '>=', $request->dari))
                 ->when($request->filled('sampai'), fn ($q) => $q->whereDate('approved_at', '<=', $request->sampai))
@@ -141,9 +161,7 @@ class HistoryController extends Controller
 
         // Default: tampilkan gabungan ringkas (barang masuk & keluar terbaru)
         $stockIns = (clone $inQuery)->latest('tanggal')->take(10)->get();
-        $stockOuts = StockOut::with(['item', 'cabang', 'user'])
-            ->when(! $user->canViewAllData(), fn ($q) => $q->where('cabang_id', $user->cabang_id))
-            ->latest('tanggal')->take(10)->get();
+        $stockOuts = (clone $outQuery)->latest('tanggal')->take(10)->get();
 
         return view('history.index', ['stockIns' => $stockIns, 'stockOuts' => $stockOuts, 'tipe' => null]);
     }
@@ -152,6 +170,16 @@ class HistoryController extends Controller
     {
         if (! $user->canViewAllData() && $user->cabang_id !== $cabangId) {
             abort(403, 'Anda tidak memiliki akses ke histori cabang lain.');
+        }
+    }
+
+    private function authorizeMraHistoryRecord(User $user, ?int $creatorId, ?string $itemCode): void
+    {
+        if ($user->isMra() && (
+            $creatorId !== $user->id
+            || ! in_array($itemCode, Item::MRA_ISSUABLE_CODES, true)
+        )) {
+            abort(403, 'MRA hanya dapat melihat histori transaksi sendiri untuk item yang diizinkan.');
         }
     }
 }

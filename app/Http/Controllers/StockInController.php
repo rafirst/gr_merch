@@ -18,13 +18,21 @@ class StockInController extends Controller
     {
         /** @var User $user */
         $user = Auth::user();
-        $query = Item::with(['cabang', 'latestStockIn'])
+        $query = Item::with('cabang')
             ->whereHas('stockIns');
+
+        if (! $user->isMra()) {
+            $query->with('latestStockIn');
+        }
 
         if (! $user->canViewAllData()) {
             $query->where('cabang_id', $user->cabang_id);
         } elseif ($request->filled('cabang_id')) {
             $query->where('cabang_id', $request->cabang_id);
+        }
+
+        if ($user->isMra()) {
+            $query->whereIn('kode_items', Item::MRA_ISSUABLE_CODES);
         }
 
         if ($request->filled('search')) {
@@ -36,6 +44,20 @@ class StockInController extends Controller
         }
 
         $items = $query->orderBy('nama_items')->paginate(15)->withQueryString();
+        if ($user->isMra()) {
+            $latestStockIns = StockIn::query()
+                ->whereIn('item_id', $items->getCollection()->modelKeys())
+                ->where('user_id', $user->id)
+                ->latest('tanggal')
+                ->latest('id')
+                ->get()
+                ->unique('item_id')
+                ->keyBy('item_id');
+            $items->getCollection()->each(
+                fn (Item $item) => $item->setRelation('latestStockIn', $latestStockIns->get($item->id)),
+            );
+        }
+
         $cabangs = $user->canViewAllData()
             ? Cabang::orderBy('nama_cabang')->get()
             : collect([$user->cabang])->filter();
@@ -55,8 +77,19 @@ class StockInController extends Controller
     public function show(StockIn $stockIn)
     {
         $this->authorizeCabang($stockIn);
+        /** @var User $user */
+        $user = Auth::user();
+
+        if ($user->isMra() && (int) $stockIn->user_id !== (int) $user->getKey()) {
+            abort(403, 'MRA hanya dapat melihat transaksi barang masuk sendiri.');
+        }
+
         $stockIn->load([
-            'item.stockIns' => fn ($query) => $query->with(['cabang', 'user'])->latest('tanggal')->latest('id'),
+            'item.stockIns' => fn ($query) => $query
+                ->with(['cabang', 'user'])
+                ->when($user->isMra(), fn ($query) => $query->where('user_id', $user->id))
+                ->latest('tanggal')
+                ->latest('id'),
             'cabang',
             'user',
         ]);
@@ -234,6 +267,13 @@ class StockInController extends Controller
         $user = Auth::user();
         if (! $user->canViewAllData() && $stockIn->cabang_id !== $user->cabang_id) {
             abort(403, 'Anda tidak memiliki akses ke barang masuk cabang lain.');
+        }
+
+        if ($user->isMra()) {
+            $stockIn->loadMissing('item');
+            if (! in_array($stockIn->item?->kode_items, Item::MRA_ISSUABLE_CODES, true)) {
+                abort(403, 'MRA hanya dapat melihat transaksi untuk item yang diizinkan.');
+            }
         }
     }
 }

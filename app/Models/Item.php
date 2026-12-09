@@ -10,6 +10,8 @@ class Item extends Model
 {
     use HasFactory;
 
+    public const MRA_ISSUABLE_CODES = ['KD-TAG-26', 'KM-TAG-26'];
+
     public static function kategoriOptions(): array
     {
         return ['jacket', 't-shirt', 'shirt', 'tumbler', 'umbrella', 'topi', 'others'];

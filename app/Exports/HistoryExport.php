@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Models\Item;
 use App\Models\StockIn;
 use App\Models\StockInEditRequest;
 use App\Models\StockOut;
@@ -193,6 +194,10 @@ class HistoryExport implements FromCollection, WithHeadings, WithMapping
         if (! $user->canViewAllData()) {
             $stockInApprovals->whereHas('oldItem', fn (Builder $query) => $query->where('cabang_id', $user->cabang_id));
         }
+        if ($user->isMra()) {
+            $stockInApprovals->where('requested_by', $user->id)
+                ->whereHas('oldItem', fn (Builder $query) => $query->whereIn('kode_items', Item::MRA_ISSUABLE_CODES));
+        }
 
         if ($this->filters['item'] ?? null) {
             $stockInApprovals->whereHas('oldItem', fn (Builder $query) => $query->where('nama_items', 'like', '%'.$this->filters['item'].'%'));
@@ -215,6 +220,11 @@ class HistoryExport implements FromCollection, WithHeadings, WithMapping
 
         if (! $user->canViewAllData()) {
             $query->where('cabang_id', $user->cabang_id);
+        }
+
+        if ($user->isMra()) {
+            $query->where('user_id', $user->id)
+                ->whereHas('item', fn (Builder $itemQuery) => $itemQuery->whereIn('kode_items', Item::MRA_ISSUABLE_CODES));
         }
     }
 

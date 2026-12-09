@@ -767,7 +767,7 @@
                 <p class="branch"><strong>Customer:</strong> {{ $stockOut->nama_customer ?: '-' }}</p>
                 <p class="branch"><strong>No. Telpon:</strong> {{ $stockOut->nomor_telepon ?: '-' }}</p>
             @elseif($stockOut->jenis === 'DO')
-                <p class="branch"><strong>No. SPK:</strong> {{ $stockOut->nomor_spk ?: '-' }}<br><strong>Paket Bundling:</strong> {{ match ($stockOut->paket_bundling) { 'paket_a' => 'Paket A', 'paket_b' => 'Paket B', 'paket_c' => 'Paket C', 'paket_d' => '1x Foldable Umbrella', 'paket_e' => '1x Racing Cap', 'paket_f' => '1x T-Shirt', 'paket_g' => '1x Tumbler', 'paket_h' => '1x Jacket', 'paket_i' => '1x Mechanic', default => '-' } }}</p>
+                <p class="branch"><strong>No. SPK:</strong> {{ $stockOut->nomor_spk ?: '-' }}<br><strong>Paket Bundling:</strong> {{ match ($stockOut->paket_bundling) { 'paket_a' => 'Paket A', 'paket_b' => 'Paket B', 'paket_c' => 'Paket C', 'paket_d' => '1x Foldable Umbrella', 'paket_e' => '1x Racing Cap', 'paket_f' => '1x T-Shirt', 'paket_g' => '1x Tumbler', 'paket_h' => '1x Jacket', 'paket_i' => '1x Mechanic', 'paket_j' => '1x Kalender Dinding', 'paket_k' => '1x Kalender Meja', default => '-' } }}</p>
             @elseif($stockOut->jenis === 'request')
                 <p class="branch"><strong>No. IM:</strong> {{ $stockOut->nomor_im ?: '-' }}</p>
             @endif

@@ -52,13 +52,13 @@ Route::middleware('auth')->group(function () {
 
     // Barang Keluar
     Route::get('/stock-out', [StockOutController::class, 'index'])->name('stockout.index');
-    Route::middleware('role:admin_ho,staff_cabang')->group(function () {
+    Route::middleware('role:admin_ho,staff_cabang,mra')->group(function () {
         Route::get('/stock-out/create', [StockOutController::class, 'create'])->name('stockout.create');
     });
     Route::get('/stock-out/{stockOut}/invoice/download', [StockOutController::class, 'downloadInvoice'])->name('stockout.invoice.download');
     Route::get('/stock-out/{stockOut}/invoice', [StockOutController::class, 'invoice'])->name('stockout.invoice');
     Route::get('/stock-out/{stockOut}', [StockOutController::class, 'show'])->name('stockout.show');
-    Route::middleware('role:admin_ho,staff_cabang')->group(function () {
+    Route::middleware('role:admin_ho,staff_cabang,mra')->group(function () {
         Route::get('/stock-out/{stockOut}/edit', [StockOutController::class, 'edit'])->name('stockout.edit');
         Route::post('/stock-out', [StockOutController::class, 'store'])->name('stockout.store');
         Route::put('/stock-out/{stockOut}', [StockOutController::class, 'update'])->name('stockout.update');
@@ -101,12 +101,15 @@ Route::middleware('auth')->group(function () {
         Route::post('/approval/stock-in-edit/{editRequest}/reject', [ApprovalController::class, 'rejectStockInEdit'])->name('approval.stockin.edit.reject');
     });
 
-    Route::middleware('role:admin_ho,admin,adh')->group(function () {
+    Route::middleware('role:admin_ho,admin,adh,mra')->group(function () {
         Route::get('/stock-in', [StockInController::class, 'index'])->name('stockin.index');
-        Route::get('/stock-in/export', [ExportImportController::class, 'exportStockIn'])->name('stockin.export');
-        Route::get('/stock-in/export/excel', [ExportImportController::class, 'exportStockInExcel'])->name('stockin.export.excel');
         Route::get('/stock-in/{stockIn}', [StockInController::class, 'show'])->name('stockin.show');
     });
+    Route::middleware('role:admin_ho,admin,adh')->group(function () {
+        Route::get('/stock-in/export/excel', [ExportImportController::class, 'exportStockInExcel'])->name('stockin.export.excel');
+    });
+    Route::middleware('role:admin_ho,admin,adh,mra')->get('/stock-in/export', [ExportImportController::class, 'exportStockIn'])
+        ->name('stockin.export');
 
     Route::get('/transfers/{transferBarang}', [TransferBarangController::class, 'show'])->name('transfers.show');
 });

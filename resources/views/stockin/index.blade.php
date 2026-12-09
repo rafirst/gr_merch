@@ -37,9 +37,11 @@
                         <td>{{ $item->cabang->nama_cabang ?? '-' }}</td>
                         <td><span class="badge {{ $item->isStokMenipis() ? 'badge-warning' : 'badge-success' }} stockin-quantity-badge">{{ $item->stok_items }}</span></td>
                         <td class="text-center stockin-actions-cell">
-                            <a href="{{ route('stockin.show', $item->latestStockIn) }}" class="btn btn-sm stockin-action-button stockin-view-button" title="Lihat item" aria-label="Lihat detail item">
-                                <i class="fas fa-eye"></i>
-                            </a>
+                            @if($item->latestStockIn)
+                                <a href="{{ route('stockin.show', $item->latestStockIn) }}" class="btn btn-sm stockin-action-button stockin-view-button" title="Lihat item" aria-label="Lihat detail item">
+                                    <i class="fas fa-eye"></i>
+                                </a>
+                            @endif
                             @if(auth()->user()->isAdminHo())
                                 <a href="{{ route('stockin.edit', $item->latestStockIn) }}" class="btn btn-sm stockin-action-button stockin-edit-button" title="Edit barang masuk" aria-label="Edit barang masuk">
                                     <i class="fas fa-pen"></i>

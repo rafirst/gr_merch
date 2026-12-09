@@ -32,6 +32,11 @@ class User extends Authenticatable
         return $this->role === 'admin_ho';
     }
 
+    public function isMra(): bool
+    {
+        return $this->role === 'mra';
+    }
+
     public function isAdmin(): bool
     {
         return in_array($this->role, ['admin', 'adh'], true);
@@ -45,5 +50,16 @@ class User extends Authenticatable
     public function isStaffCabang(): bool
     {
         return $this->role === 'staff_cabang';
+    }
+
+    public function roleLabel(): string
+    {
+        return match ($this->role) {
+            'admin_ho' => 'Administrator',
+            'admin' => 'Admin',
+            'adh' => 'ADH',
+            'mra' => 'MRA',
+            default => 'Staff Cabang',
+        };
     }
 }

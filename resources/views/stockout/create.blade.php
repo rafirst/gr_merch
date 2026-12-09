@@ -132,6 +132,8 @@
                         <option value="paket_g" @selected(old('paket_bundling') === 'paket_g')>1x Tumbler</option>
                         <option value="paket_h" @selected(old('paket_bundling') === 'paket_h')>1x Jacket</option>
                         <option value="paket_i" @selected(old('paket_bundling') === 'paket_i')>1x Mechanic</option>
+                        <option value="paket_j" @selected(old('paket_bundling') === 'paket_j')>1x Kalender Dinding</option>
+                        <option value="paket_k" @selected(old('paket_bundling') === 'paket_k')>1x Kalender Meja</option>
                     </select>
                 </div>
             </div>

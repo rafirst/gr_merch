@@ -25,11 +25,12 @@
             <option value="staff_cabang" {{ old('role', $user->role ?? '') == 'staff_cabang' ? 'selected' : '' }}>Staff Cabang</option>
             <option value="admin" {{ old('role', $user->role ?? '') == 'admin' ? 'selected' : '' }}>Admin</option>
             <option value="adh" {{ old('role', $user->role ?? '') == 'adh' ? 'selected' : '' }}>ADH</option>
+            <option value="mra" {{ old('role', $user->role ?? '') == 'mra' ? 'selected' : '' }}>MRA</option>
             <option value="admin_ho" {{ old('role', $user->role ?? '') == 'admin_ho' ? 'selected' : '' }}>Administrator</option>
         </select>
     </div>
     <div class="form-group col-md-6">
-        <label>Cabang <small>(wajib untuk Staff Cabang dan ADH)</small></label>
+        <label>Cabang <small>(wajib untuk Staff Cabang, ADH, dan MRA)</small></label>
         <select name="cabang_id" class="form-control">
             <option value="">Tidak terikat cabang</option>
             @foreach($cabangs as $c)

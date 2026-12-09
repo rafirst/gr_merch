@@ -157,6 +157,8 @@
                         <option value="paket_g" @selected($stockOut->paket_bundling === 'paket_g')>1x Tumbler</option>
                         <option value="paket_h" @selected($stockOut->paket_bundling === 'paket_h')>1x Jacket</option>
                         <option value="paket_i" @selected($stockOut->paket_bundling === 'paket_i')>1x Mechanic</option>
+                        <option value="paket_j" @selected($stockOut->paket_bundling === 'paket_j')>1x Kalender Dinding</option>
+                        <option value="paket_k" @selected($stockOut->paket_bundling === 'paket_k')>1x Kalender Meja</option>
                     </select>
                 </div>
             </div>
