@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\VerifyCsrfToken;
 use App\Models\Cabang;
 use App\Models\Item;
 use App\Models\User;
@@ -58,6 +59,32 @@ class ItemAuthorizationTest extends TestCase
         $this->actingAs($admin)->get(route('items.create'))->assertOk();
         $this->get(route('items.edit', $item))->assertOk();
         $this->get(route('items.import.form'))->assertOk();
+    }
+
+    public function test_admin_can_create_an_item_with_the_others_category(): void
+    {
+        $cabang = $this->createCabang();
+        $admin = $this->createUser('admin_ho', null);
+
+        $this->actingAs($admin)->get(route('items.create'))
+            ->assertOk()
+            ->assertSee('value="others"', false)
+            ->assertSee('>Others</option>', false);
+
+        $this->withoutMiddleware(VerifyCsrfToken::class);
+        $this->post(route('items.store'), [
+            'kode_items' => 'ITEM-OTHERS',
+            'nama_items' => 'Other Merchandise',
+            'kategori' => 'others',
+            'harga_items' => '50000',
+            'harga_jual' => '75000',
+            'cabang_id' => $cabang->id,
+        ])->assertRedirect(route('items.index'));
+
+        $this->assertDatabaseHas('items', [
+            'kode_items' => 'ITEM-OTHERS',
+            'kategori' => 'others',
+        ]);
     }
 
     public function test_items_index_shows_stock_instead_of_prices_for_admin_and_staff(): void

@@ -12,7 +12,7 @@ class Item extends Model
 
     public static function kategoriOptions(): array
     {
-        return ['jacket', 't-shirt', 'shirt', 'tumbler', 'umbrella', 'topi'];
+        return ['jacket', 't-shirt', 'shirt', 'tumbler', 'umbrella', 'topi', 'others'];
     }
 
     protected $fillable = [
