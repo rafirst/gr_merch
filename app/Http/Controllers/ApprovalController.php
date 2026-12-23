@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Item;
+use App\Models\StockIn;
 use App\Models\StockInEditRequest;
 use App\Models\StockOut;
 use Illuminate\Http\Request;
@@ -77,64 +78,95 @@ class ApprovalController extends Controller
 
     public function approve(Request $request, StockOut $stockOut)
     {
-        if ($stockOut->status !== 'pending') {
-            return redirect()->route('approval.index')->with('error', 'Transaksi ini sudah diproses sebelumnya.');
-        }
+        $result = DB::transaction(function () use ($stockOut, $request): array {
+            $lockedStockOut = StockOut::whereKey($stockOut->id)->lockForUpdate()->firstOrFail();
 
-        $item = $stockOut->item;
+            if ($lockedStockOut->status !== 'pending') {
+                return ['status' => 'processed'];
+            }
 
-        if ($stockOut->jumlah > $item->stok_items) {
-            return redirect()->route('approval.index')->with('error', 'Stok tidak mencukupi untuk approve transaksi ini. Stok saat ini: '.$item->stok_items);
-        }
+            $item = Item::whereKey($lockedStockOut->item_id)->lockForUpdate()->firstOrFail();
 
-        DB::transaction(function () use ($stockOut, $item, $request) {
-            $stockOut->update([
+            if ($lockedStockOut->jumlah > $item->stok_items) {
+                return ['status' => 'insufficient', 'stock' => (int) $item->stok_items];
+            }
+
+            $lockedStockOut->update([
                 'status' => 'approved',
                 'approved_by' => Auth::id(),
                 'approved_at' => now(),
                 'catatan_approval' => $request->input('catatan_approval'),
             ]);
 
-            $item->decrement('stok_items', $stockOut->jumlah);
+            $item->decrement('stok_items', $lockedStockOut->jumlah);
+
+            return ['status' => 'approved'];
         });
+
+        if ($result['status'] === 'processed') {
+            return redirect()->route('approval.index')->with('error', 'Transaksi ini sudah diproses sebelumnya.');
+        }
+
+        if ($result['status'] === 'insufficient') {
+            return redirect()->route('approval.index')->with('error', 'Stok tidak mencukupi untuk approve transaksi ini. Stok saat ini: '.$result['stock']);
+        }
 
         return redirect()->route('approval.index')->with('success', 'Transaksi berhasil di-approve, stok telah dipotong.');
     }
 
     public function reject(Request $request, StockOut $stockOut)
     {
-        if ($stockOut->status !== 'pending') {
+        $processed = DB::transaction(function () use ($stockOut, $request): bool {
+            $lockedStockOut = StockOut::whereKey($stockOut->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedStockOut->status !== 'pending') {
+                return true;
+            }
+
+            $lockedStockOut->update([
+                'status' => 'rejected',
+                'approved_by' => Auth::id(),
+                'approved_at' => now(),
+                'catatan_approval' => $request->input('catatan_approval'),
+            ]);
+
+            return false;
+        });
+
+        if ($processed) {
             return redirect()->route('approval.index')->with('error', 'Transaksi ini sudah diproses sebelumnya.');
         }
-
-        $stockOut->update([
-            'status' => 'rejected',
-            'approved_by' => Auth::id(),
-            'approved_at' => now(),
-            'catatan_approval' => $request->input('catatan_approval'),
-        ]);
 
         return redirect()->route('approval.index')->with('success', 'Transaksi berhasil ditolak.');
     }
 
     public function approveStockInEdit(Request $request, StockInEditRequest $editRequest)
     {
-        if ($editRequest->status !== 'pending') {
-            return redirect()->route('approval.index')->with('error', 'Request edit stok ini sudah diproses sebelumnya.');
-        }
+        $processed = DB::transaction(function () use ($editRequest, $request): bool {
+            $lockedEditRequest = StockInEditRequest::whereKey($editRequest->id)->lockForUpdate()->firstOrFail();
 
-        DB::transaction(function () use ($editRequest, $request) {
-            $editRequest->load('stockIn');
-            $stockIn = $editRequest->stockIn;
-            $oldItem = Item::whereKey($editRequest->old_item_id)->lockForUpdate()->firstOrFail();
-            $newItem = Item::whereKey($editRequest->new_item_id)->lockForUpdate()->firstOrFail();
+            if ($lockedEditRequest->status !== 'pending') {
+                return true;
+            }
 
-            if ($stockIn->item_id !== $editRequest->old_item_id || $stockIn->jumlah !== $editRequest->old_jumlah) {
+            $stockIn = StockIn::whereKey($lockedEditRequest->stock_in_id)->lockForUpdate()->firstOrFail();
+            $lockedItems = Item::whereIn('id', [
+                $lockedEditRequest->old_item_id,
+                $lockedEditRequest->new_item_id,
+            ])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $oldItem = $lockedItems->get($lockedEditRequest->old_item_id);
+            $newItem = $lockedItems->get($lockedEditRequest->new_item_id);
+
+            if (! $oldItem || ! $newItem) {
+                abort(409, 'Item pada request edit stok sudah tidak tersedia.');
+            }
+
+            if ($stockIn->item_id !== $lockedEditRequest->old_item_id || $stockIn->jumlah !== $lockedEditRequest->old_jumlah) {
                 abort(409, 'Data barang masuk sudah berubah sebelum request ini diproses.');
             }
 
             if ($oldItem->is($newItem)) {
-                $quantityDifference = $editRequest->new_jumlah - $editRequest->old_jumlah;
+                $quantityDifference = $lockedEditRequest->new_jumlah - $lockedEditRequest->old_jumlah;
                 if ($quantityDifference < 0 && $oldItem->stok_items < abs($quantityDifference)) {
                     abort(409, 'Stok tidak mencukupi untuk menerapkan perubahan ini.');
                 }
@@ -145,46 +177,62 @@ class ApprovalController extends Controller
                     $oldItem->decrement('stok_items', abs($quantityDifference));
                 }
             } else {
-                if ($oldItem->stok_items < $editRequest->old_jumlah) {
+                if ($oldItem->stok_items < $lockedEditRequest->old_jumlah) {
                     abort(409, 'Stok item sebelumnya sudah terpakai sehingga item tidak dapat dipindahkan.');
                 }
 
-                $oldItem->decrement('stok_items', $editRequest->old_jumlah);
-                $newItem->increment('stok_items', $editRequest->new_jumlah);
+                $oldItem->decrement('stok_items', $lockedEditRequest->old_jumlah);
+                $newItem->increment('stok_items', $lockedEditRequest->new_jumlah);
             }
 
             $stockIn->update([
-                'item_id' => $editRequest->new_item_id,
+                'item_id' => $lockedEditRequest->new_item_id,
                 'cabang_id' => $newItem->cabang_id,
-                'jumlah' => $editRequest->new_jumlah,
-                'tanggal' => $editRequest->new_tanggal,
-                'sumber' => $editRequest->new_sumber,
-                'keterangan' => $editRequest->new_keterangan,
+                'jumlah' => $lockedEditRequest->new_jumlah,
+                'tanggal' => $lockedEditRequest->new_tanggal,
+                'sumber' => $lockedEditRequest->new_sumber,
+                'keterangan' => $lockedEditRequest->new_keterangan,
             ]);
 
-            $editRequest->update([
+            $lockedEditRequest->update([
                 'status' => 'approved',
                 'approved_by' => Auth::id(),
                 'approved_at' => now(),
                 'catatan_approval' => $request->input('catatan_approval'),
             ]);
+
+            return false;
         });
+
+        if ($processed) {
+            return redirect()->route('approval.index')->with('error', 'Request edit stok ini sudah diproses sebelumnya.');
+        }
 
         return redirect()->route('approval.index')->with('success', 'Edit barang masuk berhasil di-approve dan stok telah disesuaikan.');
     }
 
     public function rejectStockInEdit(Request $request, StockInEditRequest $editRequest)
     {
-        if ($editRequest->status !== 'pending') {
+        $processed = DB::transaction(function () use ($editRequest, $request): bool {
+            $lockedEditRequest = StockInEditRequest::whereKey($editRequest->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedEditRequest->status !== 'pending') {
+                return true;
+            }
+
+            $lockedEditRequest->update([
+                'status' => 'rejected',
+                'approved_by' => Auth::id(),
+                'approved_at' => now(),
+                'catatan_approval' => $request->input('catatan_approval'),
+            ]);
+
+            return false;
+        });
+
+        if ($processed) {
             return redirect()->route('approval.index')->with('error', 'Request edit stok ini sudah diproses sebelumnya.');
         }
-
-        $editRequest->update([
-            'status' => 'rejected',
-            'approved_by' => Auth::id(),
-            'approved_at' => now(),
-            'catatan_approval' => $request->input('catatan_approval'),
-        ]);
 
         return redirect()->route('approval.index')->with('success', 'Request edit barang masuk berhasil ditolak.');
     }

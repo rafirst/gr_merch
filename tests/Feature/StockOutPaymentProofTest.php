@@ -172,6 +172,7 @@ class StockOutPaymentProofTest extends TestCase
 
     public function test_payment_proof_and_code_are_saved_for_approved_transactions(): void
     {
+        Storage::fake('private');
         Storage::fake('public');
         $cabang = $this->createCabang('C01');
         $admin = $this->createUser('admin_ho', null);
@@ -186,11 +187,13 @@ class StockOutPaymentProofTest extends TestCase
         $stockOut->refresh();
         $this->assertSame('BAY-2026-000123', $stockOut->kode_pembayaran);
         $this->assertNotNull($stockOut->bukti_pembayaran);
-        $this->assertTrue(Storage::disk('public')->exists($stockOut->bukti_pembayaran));
+        $this->assertTrue(Storage::disk('private')->exists($stockOut->bukti_pembayaran));
+        $this->assertFalse(Storage::disk('public')->exists($stockOut->bukti_pembayaran));
     }
 
     public function test_payment_proof_is_shared_across_all_rows_of_the_same_batch(): void
     {
+        Storage::fake('private');
         Storage::fake('public');
         $cabang = $this->createCabang('C01');
         $admin = $this->createUser('admin_ho', null);
@@ -209,6 +212,7 @@ class StockOutPaymentProofTest extends TestCase
 
     public function test_replacing_the_proof_deletes_the_previous_file(): void
     {
+        Storage::fake('private');
         Storage::fake('public');
         $cabang = $this->createCabang('C01');
         $admin = $this->createUser('admin_ho', null);
@@ -225,11 +229,12 @@ class StockOutPaymentProofTest extends TestCase
         $this->assertSame('BAY-NEW', $stockOut->kode_pembayaran);
         $this->assertNotSame($oldPath, $stockOut->bukti_pembayaran);
         $this->assertFalse(Storage::disk('public')->exists($oldPath));
-        $this->assertTrue(Storage::disk('public')->exists($stockOut->bukti_pembayaran));
+        $this->assertTrue(Storage::disk('private')->exists($stockOut->bukti_pembayaran));
     }
 
     public function test_payment_modal_shows_edit_button_when_proof_exists(): void
     {
+        Storage::fake('private');
         Storage::fake('public');
         $cabang = $this->createCabang('C01');
         $admin = $this->createUser('admin_ho', null);
@@ -241,7 +246,7 @@ class StockOutPaymentProofTest extends TestCase
 
         $response->assertOk()
             ->assertSee('id="paymentModal-'.$stockOut->id.'"', false)
-            ->assertSee('Simpan Bukti', false)
+            ->assertSee('class="btn stockout-modal-edit-button"', false)
             ->assertSee(route('stockout.edit', $stockOut), false)
             ->assertSee('BAY-2026-000123', false);
     }
@@ -255,11 +260,12 @@ class StockOutPaymentProofTest extends TestCase
         $this->actingAs($admin)->get(route('stockout.index'))
             ->assertOk()
             ->assertSee('Simpan Bukti', false)
-            ->assertDontSee('stockout-modal-edit-button', false);
+            ->assertDontSee('class="btn stockout-modal-edit-button"', false);
     }
 
     public function test_show_page_lists_payment_code_and_proof(): void
     {
+        Storage::fake('private');
         Storage::fake('public');
         $cabang = $this->createCabang('C01');
         $admin = $this->createUser('admin_ho', null);
@@ -274,7 +280,51 @@ class StockOutPaymentProofTest extends TestCase
             ->assertSee('Kode Pembayaran')
             ->assertSee('Bukti Pembayaran')
             ->assertSee('BAY-2026-000123')
-            ->assertSee(Storage::disk('public')->url($proofPath), false);
+            ->assertSee(route('stockout.payment-proof', $stockOut), false);
+
+        $this->get(route('stockout.payment-proof', $stockOut))->assertOk();
+    }
+
+    public function test_payment_proof_route_requires_authentication_and_branch_access(): void
+    {
+        Storage::fake('private');
+        $cabang = $this->createCabang('C01');
+        $otherCabang = $this->createCabang('C02');
+        $admin = $this->createUser('admin_ho', null);
+        $otherStaff = $this->createUser('staff_cabang', $otherCabang->id);
+        $stockOut = $this->createStockOut($cabang, $admin, 'approved');
+        $proofPath = UploadedFile::fake()->create('bukti.pdf', 80, 'application/pdf')
+            ->store('stockout-payment-proof', 'private');
+        $stockOut->update(['bukti_pembayaran' => $proofPath]);
+
+        $this->get(route('stockout.payment-proof', $stockOut))
+            ->assertStatus(401);
+
+        $this->actingAs($otherStaff)
+            ->get(route('stockout.payment-proof', $stockOut))
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->get(route('stockout.payment-proof', $stockOut))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+    }
+
+    public function test_legacy_proof_migration_preserves_data_and_requires_apply_option(): void
+    {
+        Storage::fake('private');
+        Storage::fake('public');
+        $proofPath = 'stockout-payment-proof/legacy.pdf';
+        Storage::disk('public')->put($proofPath, 'existing proof contents');
+
+        $this->artisan('proofs:secure')->assertExitCode(0);
+        $this->assertTrue(Storage::disk('public')->exists($proofPath));
+
+        $this->artisan('proofs:secure', ['--apply' => true])->assertExitCode(0);
+
+        $this->assertFalse(Storage::disk('public')->exists($proofPath));
+        $this->assertSame('existing proof contents', Storage::disk('private')->get($proofPath));
     }
 
     public function test_show_page_shows_placeholder_when_payment_is_missing(): void
@@ -307,6 +357,7 @@ class StockOutPaymentProofTest extends TestCase
 
     public function test_non_image_upload_is_rejected(): void
     {
+        Storage::fake('private');
         Storage::fake('public');
         $cabang = $this->createCabang('C01');
         $admin = $this->createUser('admin_ho', null);
@@ -320,10 +371,24 @@ class StockOutPaymentProofTest extends TestCase
         $this->assertNull($stockOut->fresh()->bukti_pembayaran);
     }
 
-    public function test_non_pdf_payment_proof_is_rejected(): void {}
+    public function test_non_pdf_payment_proof_is_rejected(): void
+    {
+        Storage::fake('private');
+        $cabang = $this->createCabang('C01');
+        $admin = $this->createUser('admin_ho', null);
+        $stockOut = $this->createStockOut($cabang, $admin, 'approved');
+
+        $this->actingAs($admin)->post(route('stockout.bukti-pembayaran.update', $stockOut), [
+            'kode_pembayaran' => 'BAY-2026-000123',
+            'bukti_pembayaran' => UploadedFile::fake()->create('bukti.pdf', 80, 'image/png'),
+        ])->assertSessionHasErrors('bukti_pembayaran');
+
+        $this->assertNull($stockOut->fresh()->bukti_pembayaran);
+    }
 
     public function test_image_upload_is_rejected(): void
     {
+        Storage::fake('private');
         Storage::fake('public');
         $cabang = $this->createCabang('C01');
         $admin = $this->createUser('admin_ho', null);
@@ -339,6 +404,7 @@ class StockOutPaymentProofTest extends TestCase
 
     public function test_payment_code_is_required(): void
     {
+        Storage::fake('private');
         Storage::fake('public');
         $cabang = $this->createCabang('C01');
         $admin = $this->createUser('admin_ho', null);
@@ -351,6 +417,7 @@ class StockOutPaymentProofTest extends TestCase
 
     public function test_payment_proof_is_rejected_for_transactions_that_are_not_approved(): void
     {
+        Storage::fake('private');
         Storage::fake('public');
         $cabang = $this->createCabang('C01');
         $admin = $this->createUser('admin_ho', null);
@@ -365,6 +432,7 @@ class StockOutPaymentProofTest extends TestCase
 
     public function test_staff_cannot_save_payment_proof_for_another_branch(): void
     {
+        Storage::fake('private');
         Storage::fake('public');
         $otherCabang = $this->createCabang('C02');
         $ownCabang = $this->createCabang('C01');

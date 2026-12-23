@@ -106,7 +106,7 @@
                     <div class="history-detail-row"><span>Total</span><strong>{{ $formatRupiah($record->total) }}</strong></div>
                     <div class="history-detail-row"><span>Jenis Pembayaran</span><strong>{{ $jenisBayarLabel }}</strong></div>
                     <div class="history-detail-row"><span>Kode Pembayaran</span><strong class="history-mono">{{ $record->kode_pembayaran ?: '-' }}</strong></div>
-                    <div class="history-detail-row"><span>Bukti Pembayaran</span><strong>@if($record->bukti_pembayaran)<a class="history-payment-link" href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($record->bukti_pembayaran) }}" target="_blank" rel="noopener"><i class="fas fa-file-pdf"></i> {{ basename($record->bukti_pembayaran) }}</a>@else - @endif</strong></div>
+                    <div class="history-detail-row"><span>Bukti Pembayaran</span><strong>@if($record->bukti_pembayaran)<a class="history-payment-link" href="{{ route('stockout.payment-proof', $record) }}" target="_blank" rel="noopener"><i class="fas fa-file-pdf"></i> {{ basename($record->bukti_pembayaran) }}</a>@else - @endif</strong></div>
                 @endif
                 @if(! $isStockIn)
                     <div class="history-detail-row"><span>Status</span><strong>{{ ucfirst($record->status ?? '-') }}</strong></div>

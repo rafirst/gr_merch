@@ -102,8 +102,8 @@
                 <div class="transfer-proof-content">
                     <div class="transfer-proof-gallery">
                         @foreach($transfer->bukti_foto as $index => $proofPath)
-                            <a href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($proofPath) }}" target="_blank" rel="noopener" aria-label="Buka foto bukti transfer {{ $index + 1 }}">
-                                <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($proofPath) }}" alt="Foto bukti transfer {{ $index + 1 }}">
+                            <a href="{{ route('transfers.proof', ['transferBarang' => $transfer, 'proofIndex' => $index]) }}" target="_blank" rel="noopener" aria-label="Buka foto bukti transfer {{ $index + 1 }}">
+                                <img src="{{ route('transfers.proof', ['transferBarang' => $transfer, 'proofIndex' => $index]) }}" alt="Foto bukti transfer {{ $index + 1 }}">
                                 <span class="transfer-proof-zoom"><i class="fas fa-expand-alt"></i></span>
                             </a>
                         @endforeach

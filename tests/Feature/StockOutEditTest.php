@@ -44,6 +44,20 @@ class StockOutEditTest extends TestCase
             ->assertSee('value="'.$second->item_id.'"', false);
     }
 
+    public function test_approved_request_edit_page_locks_transaction_fields(): void
+    {
+        $cabang = $this->createCabang('C01');
+        $admin = $this->createUser('admin_ho', null);
+        $stockOut = $this->createStockOut($cabang, $admin, 'approved');
+        $stockOut->update(['jenis' => 'request']);
+
+        $this->actingAs($admin)->get(route('stockout.edit', $stockOut))
+            ->assertOk()
+            ->assertSee('sudah di-approve', false)
+            ->assertSee('fieldset class="stockout-edit-fields border-0 p-0 m-0" disabled', false)
+            ->assertDontSee('<button class="btn btn-primary"', false);
+    }
+
     public function test_edit_page_is_forbidden_for_rejected_transactions(): void
     {
         $cabang = $this->createCabang('C01');
@@ -81,6 +95,33 @@ class StockOutEditTest extends TestCase
 
         $this->assertSame(6, $item->fresh()->stok_items);
         $this->assertSame(4, $stockOut->fresh()->jumlah);
+    }
+
+    public function test_approved_requests_and_tag_member_sales_cannot_be_changed_without_reapproval(): void
+    {
+        $cabang = $this->createCabang('C01');
+        $admin = $this->createUser('admin_ho', null);
+        $requestItem = $this->createItem($cabang, 10);
+        $request = $this->createStockOut($cabang, $admin, 'approved', null, $requestItem, 1);
+        $request->update(['jenis' => 'request']);
+
+        $tagMemberItem = $this->createItem($cabang, 10);
+        $tagMemberSale = $this->createStockOut($cabang, $admin, 'approved', null, $tagMemberItem, 1);
+        $tagMemberSale->update(['jenis' => 'penjualan', 'discount' => StockOut::DISCOUNT_TAG_MEMBER]);
+
+        foreach ([
+            [$request, $requestItem],
+            [$tagMemberSale, $tagMemberItem],
+        ] as [$stockOut, $item]) {
+            $this->actingAs($admin)->put(route('stockout.update', $stockOut), [
+                'item_id' => [$item->id],
+                'jumlah' => [4],
+            ])->assertForbidden();
+
+            $this->assertSame(1, $stockOut->fresh()->jumlah);
+            $this->assertSame(9, $item->fresh()->stok_items);
+            $this->assertSame('approved', $stockOut->fresh()->status);
+        }
     }
 
     public function test_updating_item_returns_stock_to_the_previous_item(): void
@@ -233,6 +274,7 @@ class StockOutEditTest extends TestCase
 
     public function test_payment_proof_can_be_saved_from_the_edit_page(): void
     {
+        Storage::fake('private');
         Storage::fake('public');
         $cabang = $this->createCabang('C01');
         $admin = $this->createUser('admin_ho', null);
@@ -247,7 +289,7 @@ class StockOutEditTest extends TestCase
             'kode_pembayaran' => 'BAY-EDIT-1',
             'bukti_pembayaran' => UploadedFile::fake()->create('bukti.pdf', 90, 'application/pdf'),
             '_redirect_to' => 'edit',
-        ])->assertRedirect(route('stockout.index'));
+        ])->assertRedirect(route('stockout.edit', $stockOut));
 
         $this->assertSame('BAY-EDIT-1', $stockOut->fresh()->kode_pembayaran);
     }
@@ -288,7 +330,7 @@ class StockOutEditTest extends TestCase
     {
         $item ??= $this->createItem($cabang, 10);
 
-        return StockOut::create([
+        $stockOut = StockOut::create([
             'item_id' => $item->id,
             'cabang_id' => $cabang->id,
             'jumlah' => $jumlah,
@@ -303,5 +345,11 @@ class StockOutEditTest extends TestCase
             'approved_by' => $status === 'approved' ? $creator->id : null,
             'approved_at' => $status === 'approved' ? now() : null,
         ]);
+
+        if ($status === 'approved') {
+            $item->decrement('stok_items', $jumlah);
+        }
+
+        return $stockOut;
     }
 }

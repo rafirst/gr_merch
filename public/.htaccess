@@ -5,6 +5,8 @@
 
     RewriteEngine On
 
+    RewriteRule ^storage/(stockout-payment-proof|transfer-proofs)(/|$) - [F,L,NC]
+
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 

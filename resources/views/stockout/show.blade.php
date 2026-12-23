@@ -178,7 +178,7 @@
                 <div class="form-group">
                     <label>Bukti Pembayaran</label>
                     @if($stockOut->bukti_pembayaran)
-                        <a href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($stockOut->bukti_pembayaran) }}" class="form-control stockout-readonly-value stockout-proof-link" target="_blank" rel="noopener">
+                        <a href="{{ route('stockout.payment-proof', $stockOut) }}" class="form-control stockout-readonly-value stockout-proof-link" target="_blank" rel="noopener">
                             <i class="fas fa-file-pdf"></i> Lihat Bukti Pembayaran
                         </a>
                     @else

@@ -16,6 +16,8 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class StockOutController extends Controller
 {
@@ -155,10 +157,6 @@ class StockOutController extends Controller
             abort(403, 'Anda tidak memiliki akses ke transaksi cabang lain.');
         }
 
-        if ($stockOut->status === 'rejected') {
-            abort(403, 'Transaksi yang ditolak tidak dapat diubah.');
-        }
-
         $stockOut->load(['item', 'cabang', 'user', 'approver']);
         $stockOuts = $stockOut->batch_id
             ? StockOut::with(['item', 'cabang', 'user', 'approver'])
@@ -169,6 +167,11 @@ class StockOutController extends Controller
                 ->get()
             : collect([$stockOut]);
         $this->authorizeMraBatchItems($user, $stockOuts);
+
+        if ($stockOuts->contains(fn (StockOut $row): bool => $row->status === 'rejected')) {
+            abort(403, 'Transaksi yang ditolak tidak dapat diubah.');
+        }
+
         $itemsQuery = Item::with('cabang')->orderBy('nama_items');
         if (! $user->isAdminHo()) {
             $itemsQuery->where('cabang_id', $user->cabang_id);
@@ -192,8 +195,8 @@ class StockOutController extends Controller
             abort(403, 'Anda tidak memiliki akses ke transaksi cabang lain.');
         }
 
-        if ($stockOut->status === 'rejected') {
-            abort(403, 'Transaksi yang ditolak tidak dapat diubah.');
+        if ($stockOut->status === 'approved' && $stockOut->butuhApproval()) {
+            abort(403, 'Transaksi yang sudah di-approve tidak dapat diubah. Ajukan transaksi baru agar dapat di-approve ulang.');
         }
 
         $data = $request->validate([
@@ -243,19 +246,55 @@ class StockOutController extends Controller
         }
 
         DB::transaction(function () use ($data, $stockOut, $batchRows, $items) {
-            $isApproved = $stockOut->status === 'approved';
+            $lockedBatchRows = StockOut::whereIn('id', $batchRows->modelKeys())
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($lockedBatchRows->count() !== $batchRows->count()) {
+                abort(409, 'Data transaksi sudah berubah. Muat ulang halaman lalu coba kembali.');
+            }
+
+            if ($lockedBatchRows->contains(fn (StockOut $row): bool => $row->status === 'rejected')) {
+                abort(403, 'Transaksi yang ditolak tidak dapat diubah.');
+            }
+
+            $firstRow = $lockedBatchRows->first();
+            $isApproved = $firstRow->status === 'approved';
+
+            if ($isApproved && $lockedBatchRows->contains(fn (StockOut $row): bool => $row->butuhApproval())) {
+                abort(403, 'Transaksi yang sudah di-approve tidak dapat diubah. Ajukan transaksi baru agar dapat di-approve ulang.');
+            }
+
+            if ($lockedBatchRows->contains(fn (StockOut $row): bool => $row->status !== $firstRow->status)) {
+                abort(409, 'Status transaksi dalam batch sudah berubah. Muat ulang halaman lalu coba kembali.');
+            }
+
+            $lockedItemIds = $lockedBatchRows->pluck('item_id')
+                ->merge(collect($data['item_id']))
+                ->unique()
+                ->sort()
+                ->values();
+            $lockedItems = Item::whereIn('id', $lockedItemIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+            $items = $lockedItems;
+
+            foreach ($lockedBatchRows as $row) {
+                $row->setRelation('item', $lockedItems->get($row->item_id));
+            }
 
             if ($isApproved) {
-                foreach ($batchRows as $row) {
+                foreach ($lockedBatchRows as $row) {
                     if ($row->item) {
                         $row->item->increment('stok_items', $row->jumlah);
                     }
                 }
-
-                $items = $items->map(fn ($item) => $item->fresh());
             }
 
-            $firstRow = $batchRows->first() ?? $stockOut;
+            $firstRow = $lockedBatchRows->first() ?? $stockOut;
             $isPenjualan = $firstRow->jenis === 'penjualan';
             $discountRate = (float) ($firstRow->discount ?? 0);
             $shared = [
@@ -272,14 +311,14 @@ class StockOutController extends Controller
             ];
 
             $remainingIds = [];
-            $orderedRows = $batchRows->values();
+            $orderedRows = $lockedBatchRows->values();
 
             foreach ($data['item_id'] as $index => $itemId) {
                 $item = $items->get($itemId);
                 $quantity = (int) $data['jumlah'][$index];
                 $row = $orderedRows->shift();
 
-                if ($stockOut->status === 'approved') {
+                if ($isApproved) {
                     $available = (int) $item->stok_items;
 
                     if ($quantity > $available) {
@@ -326,7 +365,7 @@ class StockOutController extends Controller
                 }
             }
 
-            StockOut::whereIn('id', $batchRows->pluck('id')->diff($remainingIds))->delete();
+            StockOut::whereIn('id', $lockedBatchRows->pluck('id')->diff($remainingIds))->delete();
         });
 
         return redirect()->route('stockout.index')->with('success', 'Transaksi berhasil diperbarui.');
@@ -349,7 +388,7 @@ class StockOutController extends Controller
 
         $data = $request->validate([
             'kode_pembayaran' => 'required|string|max:100',
-            'bukti_pembayaran' => 'nullable|file|mimes:pdf|max:5120',
+            'bukti_pembayaran' => 'nullable|file|mimes:pdf|mimetypes:application/pdf|max:5120',
             '_redirect_to' => 'nullable|in:index,edit',
         ]);
 
@@ -361,13 +400,13 @@ class StockOutController extends Controller
             : collect([$stockOut]);
 
         $proofPath = $batchRows->firstWhere('bukti_pembayaran')?->bukti_pembayaran;
+        $previousProofPath = $proofPath;
 
         if ($request->hasFile('bukti_pembayaran')) {
-            if ($proofPath) {
-                Storage::disk('public')->delete($proofPath);
+            $proofPath = $request->file('bukti_pembayaran')->store('stockout-payment-proof', 'private');
+            if (! is_string($proofPath)) {
+                throw new RuntimeException('Bukti pembayaran gagal disimpan.');
             }
-
-            $proofPath = $request->file('bukti_pembayaran')->store('stockout-payment-proof', 'public');
         }
 
         StockOut::whereIn('id', $batchRows->pluck('id'))->update([
@@ -375,11 +414,46 @@ class StockOutController extends Controller
             'bukti_pembayaran' => $proofPath,
         ]);
 
+        if ($previousProofPath && $previousProofPath !== $proofPath) {
+            Storage::disk('private')->delete($previousProofPath);
+            Storage::disk('public')->delete($previousProofPath);
+        }
+
         $redirect = ($data['_redirect_to'] ?? 'index') === 'edit'
             ? redirect()->route('stockout.edit', $stockOut)
             : redirect()->route('stockout.index');
 
         return $redirect->with('success', 'Bukti pembayaran berhasil disimpan.');
+    }
+
+    public function paymentProof(StockOut $stockOut): StreamedResponse
+    {
+        /** @var User $user */
+        $user = Auth::user();
+        $this->authorizeMraStockOut($user, $stockOut);
+
+        if (! $user->canViewAllData() && $stockOut->cabang_id !== $user->cabang_id) {
+            abort(403, 'Anda tidak memiliki akses ke transaksi cabang lain.');
+        }
+
+        $proofPath = $stockOut->bukti_pembayaran;
+        abort_unless(
+            is_string($proofPath)
+                && $proofPath === 'stockout-payment-proof/'.basename($proofPath),
+            404
+        );
+
+        $disk = Storage::disk('private');
+        if (! $disk->exists($proofPath)) {
+            $disk = Storage::disk('public');
+        }
+
+        abort_unless($disk->exists($proofPath), 404);
+
+        return $disk->response($proofPath, basename($proofPath), [
+            'Content-Type' => 'application/pdf',
+            'X-Content-Type-Options' => 'nosniff',
+        ], 'inline');
     }
 
     public function invoice(StockOut $stockOut)
@@ -503,22 +577,17 @@ class StockOutController extends Controller
         ]);
 
         $items = Item::whereIn('id', $data['item_id'])->get()->keyBy('id');
-        $quantitiesByItem = [];
 
         foreach ($data['item_id'] as $index => $itemId) {
             $item = $items->get($itemId);
 
-            $this->authorizeItemForStockOut($user, $item);
-
-            $quantitiesByItem[$itemId] = ($quantitiesByItem[$itemId] ?? 0) + (int) $data['jumlah'][$index];
-        }
-
-        foreach ($quantitiesByItem as $itemId => $quantity) {
-            $item = $items->get($itemId);
-
-            if ($quantity > $item->stok_items) {
-                return back()->withErrors(['jumlah' => 'Stok '.$item->nama_items.' tidak mencukupi. Stok tersedia: '.$item->stok_items])->withInput();
+            if (! $item) {
+                throw ValidationException::withMessages([
+                    'item_id' => 'Item tidak ditemukan.',
+                ]);
             }
+
+            $this->authorizeItemForStockOut($user, $item);
         }
 
         $isPenjualan = $data['jenis'] === 'penjualan';
@@ -547,8 +616,41 @@ class StockOutController extends Controller
         $batchId = (string) Str::uuid();
 
         DB::transaction(function () use ($data, $user, $requiresApproval, $discount, $isMemberSale, $isRetailNonKtpSale, $stockOutRows, $batchId) {
+            $lockedItemIds = collect($stockOutRows)
+                ->map(fn (array $row): int => (int) $row['item']->id)
+                ->unique()
+                ->sort()
+                ->values();
+            $lockedItems = Item::whereIn('id', $lockedItemIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+            $quantitiesByItem = [];
+
             foreach ($stockOutRows as $row) {
-                $item = $row['item'];
+                $itemId = (int) $row['item']->id;
+                $quantitiesByItem[$itemId] = ($quantitiesByItem[$itemId] ?? 0) + (int) $row['jumlah'];
+            }
+
+            foreach ($quantitiesByItem as $itemId => $quantity) {
+                $item = $lockedItems->get($itemId);
+
+                if (! $item) {
+                    throw ValidationException::withMessages([
+                        'item_id' => 'Item tidak ditemukan.',
+                    ]);
+                }
+
+                if ($quantity > $item->stok_items) {
+                    throw ValidationException::withMessages([
+                        'jumlah' => 'Stok '.$item->nama_items.' tidak mencukupi. Stok tersedia: '.$item->stok_items,
+                    ]);
+                }
+            }
+
+            foreach ($stockOutRows as $row) {
+                $item = $lockedItems->get($row['item']->id);
 
                 StockOut::create([
                     'item_id' => $item->id,

@@ -150,7 +150,7 @@
                                     <strong>Kode pembayaran tersimpan</strong>
                                     <span>{{ $row->kode_pembayaran ?: '-' }}</span>
                                 </div>
-                                <a href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($row->bukti_pembayaran) }}" target="_blank" rel="noopener" class="stockout-payment-status-link">
+                                <a href="{{ route('stockout.payment-proof', $row) }}" target="_blank" rel="noopener" class="stockout-payment-status-link">
                                     <i class="fas fa-file-pdf"></i> Lihat Bukti
                                 </a>
                             </div>
@@ -192,7 +192,7 @@
                                         <span>{{ $row->kode_pembayaran ?: '-' }}</span>
                                     </div>
                                     @if($row->bukti_pembayaran)
-                                        <a href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($row->bukti_pembayaran) }}" target="_blank" rel="noopener" class="stockout-payment-status-link">
+                                        <a href="{{ route('stockout.payment-proof', $row) }}" target="_blank" rel="noopener" class="stockout-payment-status-link">
                                             <i class="fas fa-file-pdf"></i> Lihat Bukti
                                         </a>
                                     @endif

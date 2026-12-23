@@ -14,6 +14,7 @@
     $transferAccount = $transferAccounts[auth()->user()?->cabang?->kode_cabang ?? ''] ?? null;
     $discountOption = $stockOut->discountOption();
     $isEditRetailNonKtpSale = $stockOut->isRetailNonKtpSale();
+    $isApprovalLocked = $stockOut->status === 'approved' && $stockOut->butuhApproval();
 @endphp
 
 <div class="card stockout-form-card">
@@ -39,7 +40,9 @@
         <div class="stockout-edit-note">
             <i class="fas fa-info-circle"></i>
             <span>
-                @if($stockOut->status === 'approved')
+                @if($isApprovalLocked)
+                    Transaksi ini sudah di-approve. Item dan jumlah terkunci; ajukan transaksi baru jika perlu perubahan agar mendapat approval ulang.
+                @elseif($stockOut->status === 'approved')
                     Stok otomatis disesuaikan mengikuti perubahan jumlah dan item pada transaksi ini.
                 @else
                     Transaksi ini masih menunggu approval, jadi stok belum dipotong dan tidak ikut berubah.
@@ -51,6 +54,7 @@
         <form action="{{ route('stockout.update', $stockOut) }}" method="POST">
             @csrf
             @method('PUT')
+            <fieldset class="stockout-edit-fields border-0 p-0 m-0" @disabled($isApprovalLocked)>
             <section class="stockout-form-section" aria-labelledby="transactionDataTitle">
                 <h3 class="stockout-form-section-title" id="transactionDataTitle">Data Transaksi</h3>
                 <div class="stockout-transaction-layout" id="stockoutTransactionLayout">
@@ -200,9 +204,12 @@
                     </div>
                 </div>
             </section>
+            </fieldset>
 
             <div class="stockout-form-actions">
-                <button class="btn btn-primary"><i class="fas fa-save"></i> Simpan </button>
+                @unless($isApprovalLocked)
+                    <button class="btn btn-primary"><i class="fas fa-save"></i> Simpan </button>
+                @endunless
                 <a href="{{ route('stockout.index') }}" class="btn btn-secondary">Batal</a>
             </div>
         </form>
@@ -231,7 +238,7 @@
                             <span>{{ $stockOut->kode_pembayaran ?: '-' }}</span>
                         </div>
                         @if($stockOut->bukti_pembayaran)
-                            <a href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($stockOut->bukti_pembayaran) }}" target="_blank" rel="noopener" class="stockout-payment-status-link">
+                            <a href="{{ route('stockout.payment-proof', $stockOut) }}" target="_blank" rel="noopener" class="stockout-payment-status-link">
                                 <i class="fas fa-file-pdf"></i> Lihat Bukti
                             </a>
                         @endif

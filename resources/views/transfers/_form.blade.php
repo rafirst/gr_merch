@@ -107,8 +107,8 @@
                 @if($isEditing)
                     @foreach($transfer->bukti_foto ?? [] as $proofPath)
                         <figure class="transfer-proof-preview transfer-proof-existing">
-                            <a href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($proofPath) }}" target="_blank" rel="noopener">
-                                <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($proofPath) }}" alt="Bukti transfer {{ $loop->iteration }}">
+                            <a href="{{ route('transfers.proof', ['transferBarang' => $transfer, 'proofIndex' => $loop->index]) }}" target="_blank" rel="noopener">
+                                <img src="{{ route('transfers.proof', ['transferBarang' => $transfer, 'proofIndex' => $loop->index]) }}" alt="Bukti transfer {{ $loop->iteration }}">
                             </a>
                             <figcaption><label><input type="checkbox" name="hapus_bukti_foto[]" value="{{ $proofPath }}" data-proof-remove {{ in_array($proofPath, old('hapus_bukti_foto', []), true) ? 'checked' : '' }}> Hapus foto</label></figcaption>
                         </figure>

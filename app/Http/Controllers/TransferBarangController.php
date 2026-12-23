@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 class TransferBarangController extends Controller
@@ -100,19 +101,44 @@ class TransferBarangController extends Controller
     {
         /** @var User $user */
         $user = Auth::user();
-        abort_unless(
-            $user->canViewAllData()
-                || ($user->cabang_id !== null && (
-                    (int) $transferBarang->to_cabang_id === (int) $user->cabang_id
-                    || ($user->role === 'adh' && (int) $transferBarang->from_cabang_id === (int) $user->cabang_id)
-                )),
-            403,
-            'Anda tidak memiliki akses ke transfer cabang lain.'
-        );
+        $this->authorizeTransferAccess($user, $transferBarang);
 
         $transferBarang->load(['fromCabang', 'toCabang', 'creator', 'receiver', 'items.sourceItem', 'items.targetItem']);
 
         return view('transfers.show', ['transfer' => $transferBarang]);
+    }
+
+    public function proof(TransferBarang $transferBarang, int $proofIndex): StreamedResponse
+    {
+        /** @var User $user */
+        $user = Auth::user();
+        $this->authorizeTransferAccess($user, $transferBarang);
+
+        $proofPath = $transferBarang->bukti_foto[$proofIndex] ?? null;
+        abort_unless(
+            is_string($proofPath)
+                && $proofPath === 'transfer-proofs/'.basename($proofPath),
+            404
+        );
+
+        $disk = Storage::disk('private');
+        if (! $disk->exists($proofPath)) {
+            $disk = Storage::disk('public');
+        }
+
+        abort_unless($disk->exists($proofPath), 404);
+
+        $contentType = match (strtolower(pathinfo($proofPath, PATHINFO_EXTENSION))) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            default => abort(404),
+        };
+
+        return $disk->response($proofPath, basename($proofPath), [
+            'Content-Type' => $contentType,
+            'X-Content-Type-Options' => 'nosniff',
+        ], 'inline');
     }
 
     public function edit(TransferBarang $transferBarang): View
@@ -221,7 +247,7 @@ class TransferBarangController extends Controller
                 }
             });
         } catch (Throwable $exception) {
-            Storage::disk('public')->delete($proofPhotoPaths);
+            $this->deleteProofPhotos($proofPhotoPaths);
             throw $exception;
         }
 
@@ -307,11 +333,11 @@ class TransferBarangController extends Controller
                 }
             });
         } catch (Throwable $exception) {
-            Storage::disk('public')->delete($proofPhotoPaths);
+            $this->deleteProofPhotos($proofPhotoPaths);
             throw $exception;
         }
 
-        Storage::disk('public')->delete($proofPhotosToDelete);
+        $this->deleteProofPhotos($proofPhotosToDelete);
 
         return redirect()->route('transfers.index')->with('success', 'Transfer berhasil diperbarui.');
     }
@@ -321,9 +347,9 @@ class TransferBarangController extends Controller
     {
         $paths = [];
         foreach ($photos as $photo) {
-            $path = $photo->store('transfer-proofs', 'public');
+            $path = $photo->store('transfer-proofs', 'private');
             if (! is_string($path)) {
-                Storage::disk('public')->delete($paths);
+                $this->deleteProofPhotos($paths);
                 throw new RuntimeException('Foto bukti transfer gagal disimpan.');
             }
 
@@ -331,6 +357,26 @@ class TransferBarangController extends Controller
         }
 
         return $paths;
+    }
+
+    /** @param array<int, string> $paths */
+    private function deleteProofPhotos(array $paths): void
+    {
+        Storage::disk('private')->delete($paths);
+        Storage::disk('public')->delete($paths);
+    }
+
+    private function authorizeTransferAccess(User $user, TransferBarang $transferBarang): void
+    {
+        abort_unless(
+            $user->canViewAllData()
+                || ($user->cabang_id !== null && (
+                    (int) $transferBarang->to_cabang_id === (int) $user->cabang_id
+                    || ($user->role === 'adh' && (int) $transferBarang->from_cabang_id === (int) $user->cabang_id)
+                )),
+            403,
+            'Anda tidak memiliki akses ke transfer cabang lain.'
+        );
     }
 
     public function destroy(TransferBarang $transferBarang): RedirectResponse

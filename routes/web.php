@@ -11,6 +11,7 @@ use App\Http\Controllers\StockInController;
 use App\Http\Controllers\StockOutController;
 use App\Http\Controllers\TransferBarangController;
 use App\Http\Controllers\UserController;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/login');
@@ -18,7 +19,8 @@ Route::redirect('/', '/login');
 // ===== Guest =====
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'showLoginForm'])->name('login');
-    Route::post('/login', [LoginController::class, 'login']);
+    Route::post('/login', [LoginController::class, 'login'])
+        ->middleware(ThrottleRequests::class.':login');
 });
 
 // ===== Authenticated =====
@@ -49,6 +51,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/transfers', [TransferBarangController::class, 'index'])->name('transfers.index');
     Route::post('/transfers/{transferBarang}/receive', [TransferBarangController::class, 'receive'])
         ->middleware('role:staff_cabang')->name('transfers.receive');
+    Route::get('/transfers/{transferBarang}/proof/{proofIndex}', [TransferBarangController::class, 'proof'])
+        ->whereNumber('proofIndex')->name('transfers.proof');
 
     // Barang Keluar
     Route::get('/stock-out', [StockOutController::class, 'index'])->name('stockout.index');
@@ -57,6 +61,7 @@ Route::middleware('auth')->group(function () {
     });
     Route::get('/stock-out/{stockOut}/invoice/download', [StockOutController::class, 'downloadInvoice'])->name('stockout.invoice.download');
     Route::get('/stock-out/{stockOut}/invoice', [StockOutController::class, 'invoice'])->name('stockout.invoice');
+    Route::get('/stock-out/{stockOut}/bukti-pembayaran', [StockOutController::class, 'paymentProof'])->name('stockout.payment-proof');
     Route::get('/stock-out/{stockOut}', [StockOutController::class, 'show'])->name('stockout.show');
     Route::middleware('role:admin_ho,staff_cabang,mra')->group(function () {
         Route::get('/stock-out/{stockOut}/edit', [StockOutController::class, 'edit'])->name('stockout.edit');

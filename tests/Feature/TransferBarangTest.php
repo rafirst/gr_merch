@@ -50,7 +50,7 @@ class TransferBarangTest extends TestCase
         $this->get(route('transfers.index'))
             ->assertOk()
             ->assertSee('TRF-'.str_pad((string) $transfer->id, 5, '0', STR_PAD_LEFT))
-            ->assertSee('Menunggu')
+            ->assertSee('Waiting')
             ->assertSee('transfer-staff-receive')
             ->assertSee('transfer-staff-detail');
 
@@ -60,7 +60,7 @@ class TransferBarangTest extends TestCase
 
         $this->get(route('transfers.index'))
             ->assertOk()
-            ->assertSee('Diterima')
+            ->assertSee('Approved')
             ->assertSee('transfer-staff-detail')
             ->assertSee('fa-eye');
 
@@ -83,7 +83,7 @@ class TransferBarangTest extends TestCase
         $this->actingAs($staff)->get(route('transfers.show', $transfer))
             ->assertOk()
             ->assertViewIs('transfers.show')
-            ->assertDontSee('transfer-detail-edit');
+            ->assertDontSee('href="'.route('transfers.edit', $transfer).'"', false);
 
         $this->actingAs($otherStaff)->get(route('transfers.show', $transfer))->assertForbidden();
     }
@@ -164,6 +164,7 @@ class TransferBarangTest extends TestCase
 
     public function test_admin_can_upload_proof_photos_when_creating_a_transfer(): void
     {
+        Storage::fake('private');
         Storage::fake('public');
         $source = $this->createCabang('SRC');
         $destination = $this->createCabang('DST');
@@ -180,11 +181,40 @@ class TransferBarangTest extends TestCase
 
         $transfer = TransferBarang::firstOrFail();
         $this->assertCount(1, $transfer->bukti_foto);
-        $this->assertTrue(Storage::disk('public')->exists($transfer->bukti_foto[0]));
+        $this->assertTrue(Storage::disk('private')->exists($transfer->bukti_foto[0]));
+        $this->assertFalse(Storage::disk('public')->exists($transfer->bukti_foto[0]));
+    }
+
+    public function test_transfer_proof_route_requires_authorized_branch_access(): void
+    {
+        Storage::fake('private');
+        [$transfer, , $destination] = $this->createPendingTransfer();
+        $destinationStaff = $this->createUser('staff_cabang', $destination->id);
+        $otherBranch = $this->createCabang('OTH');
+        $otherStaff = $this->createUser('staff_cabang', $otherBranch->id);
+        $proofPath = UploadedFile::fake()->image('proof.jpg')
+            ->store('transfer-proofs', 'private');
+        $transfer->update(['bukti_foto' => [$proofPath]]);
+
+        auth()->logout();
+
+        $this->get(route('transfers.proof', [$transfer, 0]))
+            ->assertStatus(401);
+
+        $this->actingAs($otherStaff)
+            ->get(route('transfers.proof', [$transfer, 0]))
+            ->assertForbidden();
+
+        $this->actingAs($destinationStaff)
+            ->get(route('transfers.proof', [$transfer, 0]))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/jpeg')
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
     }
 
     public function test_admin_can_replace_proof_photos_when_editing_a_transfer(): void
     {
+        Storage::fake('private');
         Storage::fake('public');
         [$transfer, , , $sourceItem] = $this->createPendingTransfer();
         $admin = User::where('role', 'admin_ho')->firstOrFail();
@@ -204,7 +234,8 @@ class TransferBarangTest extends TestCase
         $this->assertCount(1, $transfer->bukti_foto);
         $this->assertNotSame($oldPhotoPath, $transfer->bukti_foto[0]);
         $this->assertFalse(Storage::disk('public')->exists($oldPhotoPath));
-        $this->assertTrue(Storage::disk('public')->exists($transfer->bukti_foto[0]));
+        $this->assertTrue(Storage::disk('private')->exists($transfer->bukti_foto[0]));
+        $this->assertFalse(Storage::disk('public')->exists($transfer->bukti_foto[0]));
     }
 
     private function createPendingTransfer(): array
