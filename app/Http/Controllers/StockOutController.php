@@ -28,12 +28,12 @@ class StockOutController extends Controller
         $query = StockOut::with(['item', 'cabang', 'user', 'approver']);
 
         if (! $user->canViewAllData()) {
-            $query->where('cabang_id', $user->cabang_id);
+            $query->where('cabang_id', $user->cabang_id)
+                ->where('user_id', $user->id);
         }
 
         if ($user->isMra()) {
-            $query->where('user_id', $user->id)
-                ->whereHas('item', fn ($itemQuery) => $itemQuery->whereIn('kode_items', Item::MRA_ISSUABLE_CODES));
+            $query->whereHas('item', fn ($itemQuery) => $itemQuery->whereIn('kode_items', Item::MRA_ISSUABLE_CODES));
         }
 
         if ($request->filled('jenis')) {
@@ -128,7 +128,7 @@ class StockOutController extends Controller
         /** @var User $user */
         $user = Auth::user();
 
-        $this->authorizeMraStockOut($user, $stockOut);
+        $this->authorizeStockOutAccess($user, $stockOut);
 
         if (! $user->canViewAllData() && $stockOut->cabang_id !== $user->cabang_id) {
             abort(403, 'Anda tidak memiliki akses ke transaksi cabang lain.');
@@ -139,7 +139,7 @@ class StockOutController extends Controller
             ? StockOut::with(['item', 'cabang', 'user', 'approver'])
                 ->where('batch_id', $stockOut->batch_id)
                 ->when(! $user->canViewAllData(), fn ($query) => $query->where('cabang_id', $user->cabang_id))
-                ->when($user->isMra(), fn ($query) => $query->where('user_id', $user->id))
+                ->when(! $user->canViewAllData(), fn ($query) => $query->where('user_id', $user->id))
                 ->get()
             : collect([$stockOut]);
 
@@ -151,7 +151,7 @@ class StockOutController extends Controller
         /** @var User $user */
         $user = Auth::user();
 
-        $this->authorizeMraStockOut($user, $stockOut);
+        $this->authorizeStockOutAccess($user, $stockOut);
 
         if (! $user->canViewAllData() && $stockOut->cabang_id !== $user->cabang_id) {
             abort(403, 'Anda tidak memiliki akses ke transaksi cabang lain.');
@@ -162,7 +162,7 @@ class StockOutController extends Controller
             ? StockOut::with(['item', 'cabang', 'user', 'approver'])
                 ->where('batch_id', $stockOut->batch_id)
                 ->when(! $user->canViewAllData(), fn ($query) => $query->where('cabang_id', $user->cabang_id))
-                ->when($user->isMra(), fn ($query) => $query->where('user_id', $user->id))
+                ->when(! $user->canViewAllData(), fn ($query) => $query->where('user_id', $user->id))
                 ->orderBy('id')
                 ->get()
             : collect([$stockOut]);
@@ -189,7 +189,7 @@ class StockOutController extends Controller
         /** @var User $user */
         $user = Auth::user();
 
-        $this->authorizeMraStockOut($user, $stockOut);
+        $this->authorizeStockOutAccess($user, $stockOut);
 
         if (! $user->canViewAllData() && $stockOut->cabang_id !== $user->cabang_id) {
             abort(403, 'Anda tidak memiliki akses ke transaksi cabang lain.');
@@ -227,7 +227,7 @@ class StockOutController extends Controller
             ? StockOut::with('item')
                 ->where('batch_id', $batchId)
                 ->when(! $user->canViewAllData(), fn ($query) => $query->where('cabang_id', $user->cabang_id))
-                ->when($user->isMra(), fn ($query) => $query->where('user_id', $user->id))
+                ->when(! $user->canViewAllData(), fn ($query) => $query->where('user_id', $user->id))
                 ->orderBy('id')
                 ->get()
             : StockOut::with('item')->whereKey($stockOut->id)->get();
@@ -376,7 +376,7 @@ class StockOutController extends Controller
         /** @var User $user */
         $user = Auth::user();
 
-        $this->authorizeMraStockOut($user, $stockOut);
+        $this->authorizeStockOutAccess($user, $stockOut);
 
         if (! $user->canViewAllData() && $stockOut->cabang_id !== $user->cabang_id) {
             abort(403, 'Anda tidak memiliki akses ke transaksi cabang lain.');
@@ -395,7 +395,7 @@ class StockOutController extends Controller
         $batchRows = $stockOut->batch_id
             ? StockOut::where('batch_id', $stockOut->batch_id)
                 ->when(! $user->canViewAllData(), fn ($query) => $query->where('cabang_id', $user->cabang_id))
-                ->when($user->isMra(), fn ($query) => $query->where('user_id', $user->id))
+                ->when(! $user->canViewAllData(), fn ($query) => $query->where('user_id', $user->id))
                 ->get()
             : collect([$stockOut]);
 
@@ -430,7 +430,7 @@ class StockOutController extends Controller
     {
         /** @var User $user */
         $user = Auth::user();
-        $this->authorizeMraStockOut($user, $stockOut);
+        $this->authorizeStockOutAccess($user, $stockOut);
 
         if (! $user->canViewAllData() && $stockOut->cabang_id !== $user->cabang_id) {
             abort(403, 'Anda tidak memiliki akses ke transaksi cabang lain.');
@@ -461,7 +461,7 @@ class StockOutController extends Controller
         /** @var User $user */
         $user = Auth::user();
 
-        $this->authorizeMraStockOut($user, $stockOut);
+        $this->authorizeStockOutAccess($user, $stockOut);
 
         if (! $user->canViewAllData() && $stockOut->cabang_id !== $user->cabang_id) {
             abort(403, 'Anda tidak memiliki akses ke transaksi cabang lain.');
@@ -472,7 +472,7 @@ class StockOutController extends Controller
             ? StockOut::with(['item', 'cabang', 'user', 'approver'])
                 ->where('batch_id', $stockOut->batch_id)
                 ->when(! $user->canViewAllData(), fn ($query) => $query->where('cabang_id', $user->cabang_id))
-                ->when($user->isMra(), fn ($query) => $query->where('user_id', $user->id))
+                ->when(! $user->canViewAllData(), fn ($query) => $query->where('user_id', $user->id))
                 ->get()
             : collect([$stockOut]);
         $invoiceId = $stockOut->invoiceId();
@@ -485,7 +485,7 @@ class StockOutController extends Controller
         /** @var User $user */
         $user = Auth::user();
 
-        $this->authorizeMraStockOut($user, $stockOut);
+        $this->authorizeStockOutAccess($user, $stockOut);
 
         if (! $user->canViewAllData() && $stockOut->cabang_id !== $user->cabang_id) {
             abort(403, 'Anda tidak memiliki akses ke transaksi cabang lain.');
@@ -497,7 +497,7 @@ class StockOutController extends Controller
                 ? StockOut::with(['item', 'cabang', 'user', 'approver'])
                     ->where('batch_id', $stockOut->batch_id)
                     ->when(! $user->canViewAllData(), fn ($query) => $query->where('cabang_id', $user->cabang_id))
-                    ->when($user->isMra(), fn ($query) => $query->where('user_id', $user->id))
+                    ->when(! $user->canViewAllData(), fn ($query) => $query->where('user_id', $user->id))
                     ->get()
                 : collect([$stockOut]);
             $invoiceId = $stockOut->invoiceId();
@@ -733,19 +733,18 @@ class StockOutController extends Controller
         }
     }
 
-    private function authorizeMraStockOut(User $user, StockOut $stockOut): void
+    private function authorizeStockOutAccess(User $user, StockOut $stockOut): void
     {
-        if (! $user->isMra()) {
-            return;
+        if (! $user->canViewAllData() && (int) $stockOut->user_id !== (int) $user->getKey()) {
+            abort(403, 'Anda hanya dapat melihat transaksi yang Anda buat.');
         }
 
-        $stockOut->loadMissing('item');
+        if ($user->isMra()) {
+            $stockOut->loadMissing('item');
 
-        if (
-            (int) $stockOut->user_id !== (int) $user->getKey()
-            || ! in_array($stockOut->item?->kode_items, Item::MRA_ISSUABLE_CODES, true)
-        ) {
-            abort(403, 'MRA hanya dapat melihat transaksi sendiri untuk item yang diizinkan.');
+            if (! in_array($stockOut->item?->kode_items, Item::MRA_ISSUABLE_CODES, true)) {
+                abort(403, 'MRA hanya dapat melihat transaksi untuk item yang diizinkan.');
+            }
         }
     }
 

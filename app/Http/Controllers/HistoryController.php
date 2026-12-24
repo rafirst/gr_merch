@@ -28,7 +28,7 @@ class HistoryController extends Controller
         if ($type === 'out') {
             $record = StockOut::with(['item', 'cabang', 'user', 'approver'])->findOrFail($id);
             $this->authorizeCabang($user, $record->cabang_id);
-            $this->authorizeMraHistoryRecord($user, $record->user_id, $record->item?->kode_items);
+            $this->authorizeStockOutRecord($user, $record);
 
             return view('history.show', compact('type', 'record'));
         }
@@ -36,7 +36,7 @@ class HistoryController extends Controller
         if ($type === 'approval-out') {
             $record = StockOut::with(['item', 'cabang', 'user', 'approver'])->findOrFail($id);
             $this->authorizeCabang($user, $record->cabang_id);
-            $this->authorizeMraHistoryRecord($user, $record->user_id, $record->item?->kode_items);
+            $this->authorizeStockOutRecord($user, $record);
 
             return view('history.show', compact('type', 'record'));
         }
@@ -72,8 +72,10 @@ class HistoryController extends Controller
             ->when(! $user->canViewAllData(), fn ($q) => $q->where('cabang_id', $user->cabang_id));
 
         $outQuery = StockOut::with(['item', 'cabang', 'user'])
-            ->selectRaw('id, item_id, cabang_id, jumlah, tanggal, user_id, "out" as tipe, jenis, status')
-            ->when(! $user->canViewAllData(), fn ($q) => $q->where('cabang_id', $user->cabang_id));
+            ->selectRaw('id, item_id, cabang_id, jumlah, tanggal, user_id, "out" as tipe, jenis, status, nama_customer, nomor_spk, nomor_im, jenis_pembayaran')
+            ->when(! $user->canViewAllData(), fn ($q) => $q
+                ->where('cabang_id', $user->cabang_id)
+                ->where('user_id', $user->id));
 
         if ($user->isMra()) {
             $inQuery->where('user_id', $user->id)
@@ -108,8 +110,8 @@ class HistoryController extends Controller
                 ->whereIn('status', ['approved', 'rejected'])
                 ->whereNotNull('approved_by')
                 ->when(! $user->canViewAllData(), fn ($q) => $q->where('cabang_id', $user->cabang_id))
+                ->when(! $user->canViewAllData(), fn ($q) => $q->where('user_id', $user->id))
                 ->when($user->isMra(), fn ($q) => $q
-                    ->where('user_id', $user->id)
                     ->whereHas('item', fn ($itemQuery) => $itemQuery->whereIn('kode_items', Item::MRA_ISSUABLE_CODES)))
                 ->when($request->filled('item'), fn ($q) => $q->whereHas('item', fn ($qq) => $qq->where('nama_items', 'like', '%'.$request->item.'%')))
                 ->when($request->filled('dari'), fn ($q) => $q->whereDate('approved_at', '>=', $request->dari))
@@ -181,5 +183,14 @@ class HistoryController extends Controller
         )) {
             abort(403, 'MRA hanya dapat melihat histori transaksi sendiri untuk item yang diizinkan.');
         }
+    }
+
+    private function authorizeStockOutRecord(User $user, StockOut $stockOut): void
+    {
+        if (! $user->canViewAllData() && (int) $stockOut->user_id !== (int) $user->getKey()) {
+            abort(403, 'Anda hanya dapat melihat transaksi yang Anda buat.');
+        }
+
+        $this->authorizeMraHistoryRecord($user, $stockOut->user_id, $stockOut->item?->kode_items);
     }
 }

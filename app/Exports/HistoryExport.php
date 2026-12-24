@@ -117,6 +117,7 @@ class HistoryExport implements FromCollection, WithHeadings, WithMapping
                 $query->whereIn('id', $unbatchedIds);
             });
         $this->applyBranchScope($financialRows);
+        $this->applyStockOutCreatorScope($financialRows);
 
         $groups = $financialRows->get()
             ->filter(fn (StockOut $row): bool => $row->jenis === 'penjualan')
@@ -169,6 +170,7 @@ class HistoryExport implements FromCollection, WithHeadings, WithMapping
         $query = StockOut::with(['item', 'cabang', 'user']);
 
         $this->applyBranchScope($query);
+        $this->applyStockOutCreatorScope($query);
         $this->applyItemAndDateFilters($query, 'tanggal');
 
         if (($this->filters['tipe'] ?? null) === 'out') {
@@ -184,6 +186,7 @@ class HistoryExport implements FromCollection, WithHeadings, WithMapping
             ->whereIn('status', ['approved', 'rejected'])
             ->whereNotNull('approved_by');
         $this->applyBranchScope($stockOutApprovals);
+        $this->applyStockOutCreatorScope($stockOutApprovals);
         $this->applyItemAndDateFilters($stockOutApprovals, 'approved_at');
 
         $stockInApprovals = StockInEditRequest::with(['oldItem.cabang', 'requester', 'approver'])
@@ -225,6 +228,16 @@ class HistoryExport implements FromCollection, WithHeadings, WithMapping
         if ($user->isMra()) {
             $query->where('user_id', $user->id)
                 ->whereHas('item', fn (Builder $itemQuery) => $itemQuery->whereIn('kode_items', Item::MRA_ISSUABLE_CODES));
+        }
+    }
+
+    private function applyStockOutCreatorScope(Builder $query): void
+    {
+        /** @var User $user */
+        $user = Auth::user();
+
+        if (! $user->canViewAllData()) {
+            $query->where('user_id', $user->id);
         }
     }
 

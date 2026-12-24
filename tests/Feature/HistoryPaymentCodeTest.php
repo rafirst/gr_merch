@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Exports\HistoryExport;
 use App\Models\Cabang;
 use App\Models\Item;
 use App\Models\StockOut;
@@ -53,15 +54,61 @@ class HistoryPaymentCodeTest extends TestCase
         $otherCabang = $this->createCabang('C02');
         $admin = $this->createUser('admin_ho', null);
         $staff = $this->createUser('staff_cabang', $ownCabang->id);
-        $visible = $this->createStockOut($ownCabang, $admin);
+        $visible = $this->createStockOut($ownCabang, $staff);
         $visible->update(['nama_customer' => 'Customer Terlihat']);
         $hidden = $this->createStockOut($otherCabang, $admin);
         $hidden->update(['nama_customer' => 'Customer Tersembunyi']);
+        $sameBranchHidden = $this->createStockOut($ownCabang, $admin);
+        $sameBranchHidden->update(['nama_customer' => 'Customer User Lain']);
 
         $this->actingAs($staff)->get(route('history.index', ['tipe' => 'out']))
             ->assertOk()
             ->assertSee('Customer Terlihat')
-            ->assertDontSee('Customer Tersembunyi');
+            ->assertDontSee('Customer Tersembunyi')
+            ->assertDontSee('Customer User Lain');
+    }
+
+    public function test_stock_out_is_private_to_its_creator_for_branch_users(): void
+    {
+        $cabang = $this->createCabang('C01');
+        $crc = $this->createUser('staff_cabang', $cabang->id);
+        $mra = $this->createUser('mra', $cabang->id);
+        $anotherCrc = $this->createUser('staff_cabang', $cabang->id);
+        $own = $this->createStockOut($cabang, $crc);
+        $own->update(['nama_customer' => 'Customer CRC']);
+        $mraTransaction = $this->createStockOut($cabang, $mra);
+        $mraTransaction->update(['nama_customer' => 'Customer MRA']);
+        $otherCrcTransaction = $this->createStockOut($cabang, $anotherCrc);
+        $otherCrcTransaction->update(['nama_customer' => 'Customer CRC Lain']);
+
+        $this->actingAs($crc)
+            ->get(route('stockout.index'))
+            ->assertOk()
+            ->assertSee('Customer CRC')
+            ->assertDontSee('Customer MRA')
+            ->assertDontSee('Customer CRC Lain');
+
+        $this->get(route('history.index', ['tipe' => 'out']))
+            ->assertOk()
+            ->assertSee('Customer CRC')
+            ->assertDontSee('Customer MRA')
+            ->assertDontSee('Customer CRC Lain');
+
+        $this->get(route('history.index', ['tipe' => 'approval']))
+            ->assertOk()
+            ->assertViewHas('approvalHistory', fn ($history): bool => $history->count() === 1);
+
+        $this->get(route('history.show', ['type' => 'out', 'id' => $mraTransaction->id]))
+            ->assertForbidden();
+        $this->get(route('stockout.show', $mraTransaction))
+            ->assertForbidden();
+        $this->get(route('stockout.invoice', $mraTransaction))
+            ->assertForbidden();
+
+        $this->assertSame(
+            [$own->id],
+            (new HistoryExport(['tipe' => 'out']))->collection()->pluck('id')->all(),
+        );
     }
 
     public function test_batch_items_share_the_first_item_invoice_number_in_history_and_invoice(): void
