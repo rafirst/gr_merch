@@ -6,6 +6,8 @@ use App\Models\Item;
 use App\Models\StockIn;
 use App\Models\StockInEditRequest;
 use App\Models\StockOut;
+use App\Models\User;
+use App\Services\MraInventoryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -13,6 +15,8 @@ use Illuminate\Support\Facades\DB;
 // Hanya Administrator yang bisa akses (dibatasi via route middleware 'role:admin_ho')
 class ApprovalController extends Controller
 {
+    public function __construct(private readonly MraInventoryService $inventory) {}
+
     public function index()
     {
         $transactionRequests = StockOut::with(['item', 'cabang', 'user'])
@@ -86,9 +90,11 @@ class ApprovalController extends Controller
             }
 
             $item = Item::whereKey($lockedStockOut->item_id)->lockForUpdate()->firstOrFail();
+            $owner = User::find($lockedStockOut->user_id);
+            $availableStock = $this->inventory->quantity($item, $owner);
 
-            if ($lockedStockOut->jumlah > $item->stok_items) {
-                return ['status' => 'insufficient', 'stock' => (int) $item->stok_items];
+            if ($lockedStockOut->jumlah > $availableStock) {
+                return ['status' => 'insufficient', 'stock' => $availableStock];
             }
 
             $lockedStockOut->update([
@@ -98,7 +104,7 @@ class ApprovalController extends Controller
                 'catatan_approval' => $request->input('catatan_approval'),
             ]);
 
-            $item->decrement('stok_items', $lockedStockOut->jumlah);
+            $this->inventory->decrease($item, $owner, $lockedStockOut->jumlah);
 
             return ['status' => 'approved'];
         });
@@ -165,29 +171,60 @@ class ApprovalController extends Controller
                 abort(409, 'Data barang masuk sudah berubah sebelum request ini diproses.');
             }
 
-            if ($oldItem->is($newItem)) {
+            if ((int) $stockIn->recipient_user_id !== (int) $lockedEditRequest->old_recipient_user_id) {
+                abort(409, 'User tujuan stok berubah sebelum request ini diproses.');
+            }
+
+            $oldRecipient = $stockIn->recipient_user_id ? User::find($stockIn->recipient_user_id) : null;
+            $newRecipient = $lockedEditRequest->new_recipient_user_id
+                ? User::find($lockedEditRequest->new_recipient_user_id)
+                : null;
+            $hasMraAtNewBranch = User::query()
+                ->where('role', 'mra')
+                ->where('cabang_id', $newItem->cabang_id)
+                ->exists();
+
+            if (
+                ($hasMraAtNewBranch && ! $newRecipient)
+                || ($newRecipient && (
+                    (int) $newRecipient->cabang_id !== (int) $newItem->cabang_id
+                    || ! in_array($newRecipient->role, ['staff_cabang', 'mra'], true)
+                    || ($newRecipient->isMra() && ! in_array($newItem->kode_items, Item::MRA_ISSUABLE_CODES, true))
+                ))
+            ) {
+                abort(409, 'User tujuan stok atau item sudah tidak valid.');
+            }
+
+            if (
+                $oldItem->is($newItem)
+                && (int) ($oldRecipient?->id ?? 0) === (int) ($newRecipient?->id ?? 0)
+            ) {
                 $quantityDifference = $lockedEditRequest->new_jumlah - $lockedEditRequest->old_jumlah;
-                if ($quantityDifference < 0 && $oldItem->stok_items < abs($quantityDifference)) {
+                if (
+                    $quantityDifference < 0
+                    && $this->inventory->quantity($oldItem, $oldRecipient) < abs($quantityDifference)
+                ) {
                     abort(409, 'Stok tidak mencukupi untuk menerapkan perubahan ini.');
                 }
 
                 if ($quantityDifference > 0) {
-                    $oldItem->increment('stok_items', $quantityDifference);
+                    $this->inventory->increase($oldItem, $oldRecipient, $quantityDifference);
                 } elseif ($quantityDifference < 0) {
-                    $oldItem->decrement('stok_items', abs($quantityDifference));
+                    $this->inventory->decrease($oldItem, $oldRecipient, abs($quantityDifference));
                 }
             } else {
-                if ($oldItem->stok_items < $lockedEditRequest->old_jumlah) {
+                if ($this->inventory->quantity($oldItem, $oldRecipient) < $lockedEditRequest->old_jumlah) {
                     abort(409, 'Stok item sebelumnya sudah terpakai sehingga item tidak dapat dipindahkan.');
                 }
 
-                $oldItem->decrement('stok_items', $lockedEditRequest->old_jumlah);
-                $newItem->increment('stok_items', $lockedEditRequest->new_jumlah);
+                $this->inventory->decrease($oldItem, $oldRecipient, $lockedEditRequest->old_jumlah);
+                $this->inventory->increase($newItem, $newRecipient, $lockedEditRequest->new_jumlah);
             }
 
             $stockIn->update([
                 'item_id' => $lockedEditRequest->new_item_id,
                 'cabang_id' => $newItem->cabang_id,
+                'recipient_user_id' => $newRecipient?->id,
                 'jumlah' => $lockedEditRequest->new_jumlah,
                 'tanggal' => $lockedEditRequest->new_tanggal,
                 'sumber' => $lockedEditRequest->new_sumber,

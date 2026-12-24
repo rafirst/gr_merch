@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Cabang;
 use App\Models\Item;
+use App\Models\MraItemStock;
 use App\Models\TransferBarang;
 use App\Models\TransferBarangItem;
 use App\Models\User;
@@ -71,6 +72,107 @@ class TransferBarangTest extends TestCase
         $this->assertSame(TransferBarang::STATUS_DITERIMA, $transfer->fresh()->status);
         $this->assertSame(3, $line->fresh()->jumlah_diterima);
         $this->assertSame('Satu unit rusak', $line->fresh()->catatan_selisih);
+    }
+
+    public function test_mra_destination_requires_assignment_and_keeps_received_stock_private(): void
+    {
+        $source = $this->createCabang('SRC');
+        $destination = $this->createCabang('DST');
+        $admin = $this->createUser('admin_ho', null);
+        $mra = $this->createUser('mra', $destination->id);
+        $crc = $this->createUser('staff_cabang', $destination->id);
+        $item = $this->createItem($source, 10, 'KD-TAG-26');
+        $payload = [
+            'from_cabang_id' => $source->id,
+            'to_cabang_id' => $destination->id,
+            'items' => [['item_id' => $item->id, 'jumlah_dikirim' => 4]],
+        ];
+
+        $this->actingAs($admin)->post(route('transfers.store'), $payload)
+            ->assertSessionHasErrors('to_user_id');
+
+        $this->actingAs($admin)->post(route('transfers.store'), $payload + ['to_user_id' => $mra->id])
+            ->assertRedirect(route('transfers.index'));
+
+        $transfer = TransferBarang::with('items')->firstOrFail();
+        $line = $transfer->items->firstOrFail();
+        $this->assertSame($mra->id, $transfer->to_user_id);
+        $this->assertSame(6, $item->fresh()->stok_items);
+
+        $this->actingAs($crc)->get(route('transfers.index'))
+            ->assertOk()
+            ->assertDontSee('TRF-'.str_pad((string) $transfer->id, 5, '0', STR_PAD_LEFT));
+
+        $this->post(route('transfers.receive', $transfer), [
+            'items' => [$line->id => ['jumlah_diterima' => 4]],
+        ])->assertForbidden();
+
+        $this->actingAs($mra)->post(route('transfers.receive', $transfer), [
+            'items' => [$line->id => ['jumlah_diterima' => 4]],
+        ])->assertRedirect(route('transfers.index', ['tab' => 'received']));
+
+        $targetItem = Item::where('kode_items', $item->kode_items)
+            ->where('cabang_id', $destination->id)
+            ->firstOrFail();
+        $this->assertSame(0, $targetItem->stok_items);
+        $this->assertSame(4, MraItemStock::where('item_id', $targetItem->id)
+            ->where('user_id', $mra->id)
+            ->value('quantity'));
+
+        $this->actingAs($crc)->get(route('transfers.index'))
+            ->assertOk()
+            ->assertDontSee('TRF-'.str_pad((string) $transfer->id, 5, '0', STR_PAD_LEFT));
+
+        $this->actingAs($admin)->delete(route('transfers.destroy', $transfer))
+            ->assertRedirect(route('transfers.index'));
+        $this->assertSame(10, $item->fresh()->stok_items);
+        $this->assertSame(0, MraItemStock::where('item_id', $targetItem->id)
+            ->where('user_id', $mra->id)
+            ->value('quantity'));
+
+        $this->actingAs($admin)->post(route('transfers.store'), [
+            'from_cabang_id' => $source->id,
+            'to_cabang_id' => $destination->id,
+            'to_user_id' => $crc->id,
+            'items' => [['item_id' => $item->id, 'jumlah_dikirim' => 2]],
+        ])->assertRedirect(route('transfers.index'));
+
+        $crcTransfer = TransferBarang::latest('id')->with('items')->firstOrFail();
+        $this->actingAs($mra)->get(route('transfers.index'))
+            ->assertOk()
+            ->assertDontSee('TRF-'.str_pad((string) $crcTransfer->id, 5, '0', STR_PAD_LEFT));
+        $this->actingAs($crc)->post(route('transfers.receive', $crcTransfer), [
+            'items' => [$crcTransfer->items->first()->id => ['jumlah_diterima' => 2]],
+        ])->assertRedirect(route('transfers.index', ['tab' => 'received']));
+
+        $this->assertSame(2, $targetItem->fresh()->stok_items);
+    }
+
+    public function test_same_branch_transfer_is_allowed_and_restores_branch_pool_on_receipt(): void
+    {
+        $branch = $this->createCabang('ONE');
+        $admin = $this->createUser('admin_ho', null);
+        $staff = $this->createUser('staff_cabang', $branch->id);
+        $item = $this->createItem($branch, 10);
+
+        $this->actingAs($admin)->get(route('transfers.create'))
+            ->assertOk()
+            ->assertSee('id="destinationUserField"', false)
+            ->assertSee('Cabang asal dan tujuan boleh sama.');
+
+        $this->actingAs($admin)->post(route('transfers.store'), [
+            'from_cabang_id' => $branch->id,
+            'to_cabang_id' => $branch->id,
+            'items' => [['item_id' => $item->id, 'jumlah_dikirim' => 4]],
+        ])->assertRedirect(route('transfers.index'));
+
+        $transfer = TransferBarang::with('items')->firstOrFail();
+        $this->assertSame(6, $item->fresh()->stok_items);
+        $this->actingAs($staff)->post(route('transfers.receive', $transfer), [
+            'items' => [$transfer->items->first()->id => ['jumlah_diterima' => 4]],
+        ])->assertRedirect(route('transfers.index', ['tab' => 'received']));
+
+        $this->assertSame(10, $item->fresh()->stok_items);
     }
 
     public function test_staff_can_view_transfer_details_only_for_their_destination_branch(): void
@@ -275,10 +377,10 @@ class TransferBarangTest extends TestCase
         ]);
     }
 
-    private function createItem(Cabang $cabang, int $stock): Item
+    private function createItem(Cabang $cabang, int $stock, string $code = 'ITEM-001'): Item
     {
         return Item::create([
-            'kode_items' => 'ITEM-001',
+            'kode_items' => $code,
             'nama_items' => 'Test Item',
             'kategori' => 'jacket',
             'harga_items' => 100000,

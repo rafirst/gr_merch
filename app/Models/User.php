@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
@@ -25,6 +26,11 @@ class User extends Authenticatable
     public function cabang()
     {
         return $this->belongsTo(Cabang::class);
+    }
+
+    public function mraItemStocks(): HasMany
+    {
+        return $this->hasMany(MraItemStock::class);
     }
 
     public function isAdminHo(): bool

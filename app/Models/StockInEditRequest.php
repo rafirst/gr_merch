@@ -10,7 +10,8 @@ class StockInEditRequest extends Model
     use HasFactory;
 
     protected $fillable = [
-        'stock_in_id', 'old_item_id', 'new_item_id', 'old_jumlah', 'new_jumlah',
+        'stock_in_id', 'old_item_id', 'new_item_id', 'old_recipient_user_id', 'new_recipient_user_id',
+        'old_jumlah', 'new_jumlah',
         'old_tanggal', 'new_tanggal', 'old_sumber', 'new_sumber', 'old_keterangan',
         'new_keterangan', 'requested_by', 'status', 'approved_by', 'approved_at',
         'catatan_approval',

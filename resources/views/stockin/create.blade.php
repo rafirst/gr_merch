@@ -13,7 +13,7 @@
                     <input type="text" id="itemSearch" class="form-control item-search-input" placeholder="Ketik kode atau nama item..." autocomplete="off" required>
                     <div id="itemOptions" class="item-options" role="listbox">
                     @foreach($items as $i)
-                        <button type="button" class="item-option" data-item-id="{{ $i->id }}" data-item-name="{{ $i->nama_items }}" data-item-photo="{{ $i->foto ? url('storage/'.ltrim($i->foto, '/')) : '' }}" data-search="{{ strtolower($i->kode_items.' '.$i->nama_items.' '.($i->cabang->nama_cabang ?? '')) }}" role="option">
+                        <button type="button" class="item-option" data-item-id="{{ $i->id }}" data-item-name="{{ $i->nama_items }}" data-item-photo="{{ $i->foto ? url('storage/'.ltrim($i->foto, '/')) : '' }}" data-cabang-id="{{ $i->cabang_id }}" data-kode="{{ $i->kode_items }}" data-search="{{ strtolower($i->kode_items.' '.$i->nama_items.' '.($i->cabang->nama_cabang ?? '')) }}" role="option">
                             <span class="item-option-main">
                                 <strong>{{ $i->nama_items }}</strong>
                                 <small>{{ $i->kode_items }} · {{ $i->cabang->nama_cabang ?? '-' }}</small>
@@ -23,6 +23,20 @@
                     @endforeach
                     <p class="item-no-results" hidden>Item tidak ditemukan.</p>
                     </div>
+                </div>
+                <div class="form-group" id="stockInRecipientWrap" hidden>
+                    <label for="recipientUserId">User Tujuan Stok</label>
+                    <select name="recipient_user_id" id="recipientUserId" class="form-control">
+                        <option value="">Pilih user tujuan</option>
+                        @foreach($recipientUsers as $recipientUser)
+                            <option value="{{ $recipientUser->id }}" data-cabang-id="{{ $recipientUser->cabang_id }}" data-role="{{ $recipientUser->role }}" @selected((string) old('recipient_user_id') === (string) $recipientUser->id)>
+                                {{ $recipientUser->role === 'mra' ? 'MRA' : 'CRC' }} — {{ $recipientUser->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                    @error('recipient_user_id')
+                        <small class="text-danger">{{ $message }}</small>
+                    @enderror
                 </div>
             </div>
             <div class="form-row">
@@ -207,6 +221,27 @@
     const itemOptionButtons = Array.from(itemOptions.querySelectorAll('.item-option'));
     const itemNoResults = itemOptions.querySelector('.item-no-results');
     const itemPhotoPreview = document.getElementById('itemPhotoPreview');
+    const recipientWrap = document.getElementById('stockInRecipientWrap');
+    const recipientSelect = document.getElementById('recipientUserId');
+    const recipientOptions = recipientSelect ? Array.from(recipientSelect.options).slice(1) : [];
+
+    function updateRecipientOptions(selectedItem) {
+        if (!recipientSelect || !recipientWrap) {
+            return;
+        }
+
+        const hasMra = recipientOptions.some((option) =>
+            option.dataset.cabangId === selectedItem.dataset.cabangId && option.dataset.role === 'mra'
+        );
+
+        recipientWrap.hidden = !hasMra;
+        recipientSelect.required = hasMra;
+        recipientSelect.value = '';
+
+        recipientOptions.forEach((option) => {
+            option.hidden = option.dataset.cabangId !== selectedItem.dataset.cabangId;
+        });
+    }
 
     function filterItems() {
         const query = itemSearch.value.trim().toLowerCase();
@@ -230,6 +265,7 @@
         itemId.value = selectedOption.dataset.itemId;
         itemSearch.setCustomValidity('');
         itemOptions.classList.remove('is-open');
+        updateRecipientOptions(selectedOption);
 
         itemPhotoPreview.className = 'item-photo-preview';
         itemPhotoPreview.innerHTML = itemPhoto

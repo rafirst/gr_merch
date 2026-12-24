@@ -34,7 +34,12 @@
                             <tr>
                                 <td>{{ $transfer->sent_at?->format('d/m/Y') ?? $transfer->created_at->format('d/m/Y') }}</td>
                                 <td>{{ $transfer->fromCabang->nama_cabang }}</td>
-                                <td>{{ $transfer->toCabang->nama_cabang }}</td>
+                                <td>
+                                    {{ $transfer->toCabang->nama_cabang }}
+                                    @if($transfer->destinationUser)
+                                        <small class="d-block text-muted">{{ $transfer->destinationUser->role === 'mra' ? 'MRA' : 'CRC' }}: {{ $transfer->destinationUser->name }}</small>
+                                    @endif
+                                </td>
                                 <td>
                                     <div class="transfer-lines">
                                         <span class="transfer-item-name" title="{{ $transfer->items->first()?->sourceItem?->nama_items ?? '-' }}">{{ $transfer->items->first()?->sourceItem?->nama_items ?? '-' }}</span>

@@ -4,6 +4,7 @@ namespace App\Exports;
 
 use App\Models\Item;
 use App\Models\User;
+use App\Services\MraInventoryService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Maatwebsite\Excel\Concerns\FromCollection;
@@ -26,7 +27,15 @@ class ItemsExport implements FromCollection, WithHeadings, WithMapping
             $query->whereIn('kode_items', Item::MRA_ISSUABLE_CODES);
         }
 
-        return $query->orderBy('nama_items')->get();
+        $items = $query->orderBy('nama_items')->get();
+        if ($user->isMra()) {
+            $inventory = app(MraInventoryService::class);
+            $items->each(function (Item $item) use ($inventory, $user): void {
+                $item->setAttribute('stok_items', $inventory->quantity($item, $user));
+            });
+        }
+
+        return $items;
     }
 
     public function headings(): array

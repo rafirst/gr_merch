@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Cabang;
 use App\Models\Item;
 use App\Models\User;
+use App\Services\MraInventoryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -12,6 +13,8 @@ use Illuminate\Validation\Rule;
 
 class ItemController extends Controller
 {
+    public function __construct(private readonly MraInventoryService $inventory) {}
+
     public function index(Request $request)
     {
         /** @var User $user */
@@ -37,6 +40,11 @@ class ItemController extends Controller
         }
 
         $items = $query->orderBy('nama_items')->paginate(15)->withQueryString();
+        if ($user->isMra()) {
+            $items->getCollection()->each(function (Item $item) use ($user): void {
+                $item->setAttribute('stok_items', $this->inventory->quantity($item, $user));
+            });
+        }
         $cabangs = $user->canViewAllData()
             ? Cabang::orderBy('nama_cabang')->get()
             : collect([$user->cabang])->filter();
@@ -67,6 +75,11 @@ class ItemController extends Controller
             ->when(! $user->canViewAllData(), fn ($query) => $query->where('cabang_id', $user->cabang_id))
             ->orderBy('cabang_id')
             ->get();
+        if ($user->isMra()) {
+            $stockByCabang->each(function (Item $branchItem) use ($user): void {
+                $branchItem->setAttribute('stok_items', $this->inventory->quantity($branchItem, $user));
+            });
+        }
         $totalStock = (int) $stockByCabang->sum('stok_items');
 
         return view('items.show', compact('item', 'stockByCabang', 'totalStock'));

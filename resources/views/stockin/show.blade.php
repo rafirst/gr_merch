@@ -47,6 +47,7 @@
                 <div class="stockin-detail-row"><i class="fas fa-link"></i><span>Sumber</span><strong>{{ $stockIn->sumber ?: '-' }}</strong></div>
                 <div class="stockin-detail-row"><i class="fas fa-building"></i><span>Cabang</span><strong>{{ $stockIn->cabang->nama_cabang ?? '-' }}</strong></div>
                 <div class="stockin-detail-row"><i class="fas fa-user"></i><span>Dicatat Oleh</span><strong>{{ $stockIn->user->name ?? '-' }}</strong></div>
+                <div class="stockin-detail-row"><i class="fas fa-user-tag"></i><span>Stok Diberikan Ke</span><strong>{{ $stockIn->recipient?->name ? ($stockIn->recipient->isMra() ? 'MRA — ' : 'CRC — ').$stockIn->recipient->name : 'Stok cabang / CRC' }}</strong></div>
                 <div class="stockin-detail-row stockin-detail-row-wide"><i class="far fa-comment-alt"></i><span>Keterangan</span><strong>{{ $stockIn->keterangan ?: '-' }}</strong></div>
             </div>
         </div>
@@ -70,6 +71,7 @@
                             <th>Sumber</th>
                             <th>Cabang</th>
                             <th>Dicatat Oleh</th>
+                            <th>Stok Diberikan Ke</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -80,10 +82,11 @@
                                 <td>{{ $history->sumber ?: '-' }}</td>
                                 <td>{{ $history->cabang->nama_cabang ?? '-' }}</td>
                                 <td>{{ $history->user->name ?? '-' }}</td>
+                                <td>{{ $history->recipient?->name ? ($history->recipient->isMra() ? 'MRA — ' : 'CRC — ').$history->recipient->name : 'Stok cabang / CRC' }}</td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="5" class="stockin-history-empty">Belum ada histori barang masuk.</td>
+                                <td colspan="6" class="stockin-history-empty">Belum ada histori barang masuk.</td>
                             </tr>
                         @endforelse
                     </tbody>

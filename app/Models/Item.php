@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Item extends Model
@@ -45,6 +46,11 @@ class Item extends Model
     public function stockOuts()
     {
         return $this->hasMany(StockOut::class);
+    }
+
+    public function mraStocks(): HasMany
+    {
+        return $this->hasMany(MraItemStock::class);
     }
 
     public function isStokMenipis(): bool

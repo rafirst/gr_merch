@@ -37,7 +37,11 @@
             <i class="fas fa-arrow-right transfer-route-connector" aria-hidden="true"></i>
             <div class="transfer-route-stop">
                 <span class="transfer-route-icon"><i class="fas fa-warehouse"></i></span>
-                <div><small>Cabang Tujuan</small><strong>{{ $transfer->toCabang->nama_cabang }}</strong><span>Penerima</span></div>
+                <div>
+                    <small>Cabang Tujuan</small>
+                    <strong>{{ $transfer->toCabang->nama_cabang }}</strong>
+                    <span>{{ $transfer->destinationUser ? ($transfer->destinationUser->role === 'mra' ? 'MRA: ' : 'CRC: ').$transfer->destinationUser->name : 'Penerima' }}</span>
+                </div>
             </div>
             <div class="transfer-route-creator">
                 <div class="transfer-route-creator-person">
@@ -121,6 +125,9 @@
                 <dt>Kode Transfer</dt><dd>{{ $transferCode }}</dd>
                 <dt>Tanggal</dt><dd>{{ $transferDate->format('d/m/Y, H:i') }}</dd>
                 <dt>Dibuat Oleh</dt><dd><i class="fas fa-user"></i> {{ $transfer->creator->name ?? '-' }}</dd>
+                @if($transfer->destinationUser)
+                    <dt>User Tujuan</dt><dd>{{ $transfer->destinationUser->name }} ({{ $transfer->destinationUser->role === 'mra' ? 'MRA' : 'CRC' }})</dd>
+                @endif
                 @if($transfer->received_at)
                     <dt>Diterima Oleh</dt><dd>{{ $transfer->receiver->name ?? '-' }}</dd>
                     <dt>Waktu Diterima</dt><dd>{{ $transfer->received_at->format('d/m/Y, H:i') }}</dd>

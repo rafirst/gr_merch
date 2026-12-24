@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Item;
 use App\Models\StockOut;
 use App\Models\User;
+use App\Services\MraInventoryService;
 use Dompdf\Dompdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,6 +22,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class StockOutController extends Controller
 {
+    public function __construct(private readonly MraInventoryService $inventory) {}
+
     public function index(Request $request)
     {
         /** @var User $user */
@@ -119,6 +122,7 @@ class StockOutController extends Controller
             $itemsQuery->whereIn('kode_items', Item::MRA_ISSUABLE_CODES);
         }
         $items = $itemsQuery->get();
+        $this->setAvailableStock($items, $user);
 
         return view('stockout.create', compact('items'));
     }
@@ -180,6 +184,7 @@ class StockOutController extends Controller
             $itemsQuery->whereIn('kode_items', Item::MRA_ISSUABLE_CODES);
         }
         $items = $itemsQuery->get();
+        $this->setAvailableStock($items, $user);
 
         return view('stockout.edit', compact('stockOut', 'stockOuts', 'items'));
     }
@@ -245,7 +250,7 @@ class StockOutController extends Controller
             $this->authorizeItemForStockOut($user, $item);
         }
 
-        DB::transaction(function () use ($data, $stockOut, $batchRows, $items) {
+        DB::transaction(function () use ($data, $stockOut, $batchRows, $items, $user) {
             $lockedBatchRows = StockOut::whereIn('id', $batchRows->modelKeys())
                 ->orderBy('id')
                 ->lockForUpdate()
@@ -289,7 +294,7 @@ class StockOutController extends Controller
             if ($isApproved) {
                 foreach ($lockedBatchRows as $row) {
                     if ($row->item) {
-                        $row->item->increment('stok_items', $row->jumlah);
+                        $this->inventory->increase($row->item, $user, $row->jumlah);
                     }
                 }
             }
@@ -319,7 +324,7 @@ class StockOutController extends Controller
                 $row = $orderedRows->shift();
 
                 if ($isApproved) {
-                    $available = (int) $item->stok_items;
+                    $available = $this->inventory->quantity($item, $user);
 
                     if ($quantity > $available) {
                         throw ValidationException::withMessages([
@@ -361,7 +366,7 @@ class StockOutController extends Controller
                 }
 
                 if ($isApproved) {
-                    $item->decrement('stok_items', $quantity);
+                    $this->inventory->decrease($item, $user, $quantity);
                 }
             }
 
@@ -450,10 +455,29 @@ class StockOutController extends Controller
 
         abort_unless($disk->exists($proofPath), 404);
 
-        return $disk->response($proofPath, basename($proofPath), [
+        $stream = $disk->readStream($proofPath);
+        if (! is_resource($stream)) {
+            throw new RuntimeException('Bukti pembayaran gagal dibuka.');
+        }
+
+        $response = response()->stream(static function () use ($stream): void {
+            try {
+                fpassthru($stream);
+            } finally {
+                fclose($stream);
+            }
+        }, 200, [
             'Content-Type' => 'application/pdf',
+            'Content-Length' => $disk->size($proofPath),
             'X-Content-Type-Options' => 'nosniff',
-        ], 'inline');
+        ]);
+        $filename = basename($proofPath);
+        $response->headers->set(
+            'Content-Disposition',
+            $response->headers->makeDisposition('inline', $filename),
+        );
+
+        return $response;
     }
 
     public function invoice(StockOut $stockOut)
@@ -642,9 +666,10 @@ class StockOutController extends Controller
                     ]);
                 }
 
-                if ($quantity > $item->stok_items) {
+                $availableStock = $this->inventory->quantity($item, $user);
+                if ($quantity > $availableStock) {
                     throw ValidationException::withMessages([
-                        'jumlah' => 'Stok '.$item->nama_items.' tidak mencukupi. Stok tersedia: '.$item->stok_items,
+                        'jumlah' => 'Stok '.$item->nama_items.' tidak mencukupi. Stok tersedia: '.$availableStock,
                     ]);
                 }
             }
@@ -680,7 +705,7 @@ class StockOutController extends Controller
                 ]);
 
                 if (! $requiresApproval) {
-                    $item->decrement('stok_items', $row['jumlah']);
+                    $this->inventory->decrease($item, $user, $row['jumlah']);
                 }
             }
         });
@@ -730,6 +755,17 @@ class StockOutController extends Controller
             throw ValidationException::withMessages([
                 'item_id' => 'Role MRA hanya dapat mengeluarkan item berkode KD-TAG-26 atau KM-TAG-26.',
             ]);
+        }
+    }
+
+    private function setAvailableStock(iterable $items, User $user): void
+    {
+        if (! $user->isMra()) {
+            return;
+        }
+
+        foreach ($items as $item) {
+            $item->setAttribute('stok_items', $this->inventory->quantity($item, $user));
         }
     }
 

@@ -49,6 +49,13 @@ class HistoryExport implements FromCollection, WithHeadings, WithMapping
         $query = StockIn::with(['item', 'cabang', 'user']);
 
         $this->applyBranchScope($query);
+        /** @var User $user */
+        $user = Auth::user();
+        if ($user->isMra()) {
+            $query->where('recipient_user_id', $user->id)
+                ->whereHas('item', fn (Builder $itemQuery) => $itemQuery
+                    ->whereIn('kode_items', Item::MRA_ISSUABLE_CODES));
+        }
         $this->applyItemAndDateFilters($query, 'tanggal');
 
         return $query;
@@ -171,6 +178,12 @@ class HistoryExport implements FromCollection, WithHeadings, WithMapping
 
         $this->applyBranchScope($query);
         $this->applyStockOutCreatorScope($query);
+        /** @var User $user */
+        $user = Auth::user();
+        if ($user->isMra()) {
+            $query->whereHas('item', fn (Builder $itemQuery) => $itemQuery
+                ->whereIn('kode_items', Item::MRA_ISSUABLE_CODES));
+        }
         $this->applyItemAndDateFilters($query, 'tanggal');
 
         if (($this->filters['tipe'] ?? null) === 'out') {
@@ -225,10 +238,6 @@ class HistoryExport implements FromCollection, WithHeadings, WithMapping
             $query->where('cabang_id', $user->cabang_id);
         }
 
-        if ($user->isMra()) {
-            $query->where('user_id', $user->id)
-                ->whereHas('item', fn (Builder $itemQuery) => $itemQuery->whereIn('kode_items', Item::MRA_ISSUABLE_CODES));
-        }
     }
 
     private function applyStockOutCreatorScope(Builder $query): void

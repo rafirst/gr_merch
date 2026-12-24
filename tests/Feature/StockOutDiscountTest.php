@@ -8,6 +8,7 @@ use App\Exports\StockItemsExport;
 use App\Http\Middleware\VerifyCsrfToken;
 use App\Models\Cabang;
 use App\Models\Item;
+use App\Models\MraItemStock;
 use App\Models\StockIn;
 use App\Models\StockOut;
 use App\Models\User;
@@ -199,6 +200,7 @@ class StockOutDiscountTest extends TestCase
                 'jumlah' => 1,
                 'tanggal' => now()->toDateString(),
                 'user_id' => $mra->id,
+                'recipient_user_id' => $mra->id,
             ]);
         }
 
@@ -228,6 +230,38 @@ class StockOutDiscountTest extends TestCase
             ['KD-TAG-26', 'KM-TAG-26'],
             (new StockItemsExport)->collection()->pluck('kode_items')->all(),
         );
+    }
+
+    public function test_mra_item_views_and_exports_use_its_own_balance_instead_of_branch_stock(): void
+    {
+        [$mra, $branch] = $this->createMraContext();
+        $otherMra = User::create([
+            'name' => 'Another MRA',
+            'username' => 'mra-'.uniqid(),
+            'password' => 'password',
+            'role' => 'mra',
+            'cabang_id' => $branch->id,
+        ]);
+        $item = $this->createItemForBranch($branch, 'KD-TAG-26');
+        $item->update(['stok_items' => 30]);
+        MraItemStock::create(['item_id' => $item->id, 'user_id' => $mra->id, 'quantity' => 5]);
+        MraItemStock::create(['item_id' => $item->id, 'user_id' => $otherMra->id, 'quantity' => 8]);
+
+        $this->actingAs($mra)->get(route('items.index'))
+            ->assertOk()
+            ->assertViewHas('items', fn ($items): bool => $items->count() === 1
+                && $items->first()->stok_items === 5);
+
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertViewHas('totalStok', 5)
+            ->assertViewHas('stockItems', fn ($stockItems): bool => $stockItems->total() === 1
+                && $stockItems->getCollection()->first()['total_stok'] === 5);
+
+        $itemsExport = new ItemsExport;
+        $this->assertSame(5, $itemsExport->map($itemsExport->collection()->first())[4]);
+        $stockItemsExport = new StockItemsExport;
+        $this->assertSame(5, $stockItemsExport->map($stockItemsExport->collection()->first())[4]);
     }
 
     public function test_mra_history_and_stockout_index_only_show_its_own_allowed_transactions(): void
@@ -318,6 +352,7 @@ class StockOutDiscountTest extends TestCase
             'tanggal' => now()->toDateString(),
             'sumber' => 'MRA source',
             'user_id' => $mra->id,
+            'recipient_user_id' => $mra->id,
         ]);
         $crcStockIn = StockIn::create([
             'item_id' => $calendarWall->id,
@@ -342,6 +377,37 @@ class StockOutDiscountTest extends TestCase
             ->assertDontSee('CRC source');
     }
 
+    public function test_stock_in_can_assign_new_stock_to_the_mra_inventory(): void
+    {
+        [$mra, $branch] = $this->createMraContext();
+        $admin = User::create([
+            'name' => 'Administrator',
+            'username' => 'admin-stockin-'.uniqid(),
+            'password' => 'password',
+            'role' => 'admin_ho',
+        ]);
+        $item = $this->createItemForBranch($branch, 'KD-TAG-26');
+
+        $this->actingAs($admin)->post(route('stockin.store'), [
+            'item_id' => $item->id,
+            'recipient_user_id' => $mra->id,
+            'jumlah' => 6,
+            'tanggal' => now()->toDateString(),
+            'sumber' => 'Transfer masuk',
+        ])->assertRedirect(route('stockin.index'));
+
+        $stockIn = StockIn::firstOrFail();
+        $this->assertSame($mra->id, $stockIn->recipient_user_id);
+        $this->assertSame(10, $item->fresh()->stok_items);
+        $this->assertSame(6, MraItemStock::where('item_id', $item->id)
+            ->where('user_id', $mra->id)
+            ->value('quantity'));
+
+        $this->actingAs($mra)->get(route('stockin.index'))
+            ->assertOk()
+            ->assertSee(route('stockin.show', $stockIn), false);
+    }
+
     public function test_mra_cannot_issue_an_item_with_an_unlisted_code(): void
     {
         [$mra, $branch] = $this->createMraContext();
@@ -354,6 +420,7 @@ class StockOutDiscountTest extends TestCase
 
         $this->assertDatabaseMissing('stock_outs', ['item_id' => $unlistedItem->id]);
         $this->assertSame(10, $unlistedItem->fresh()->stok_items);
+        MraItemStock::create(['item_id' => $allowedItem->id, 'user_id' => $mra->id, 'quantity' => 10]);
 
         $this->post(route('stockout.store'), $this->salePayload($allowedItem, 'retail_non_ktp'))
             ->assertRedirect(route('stockout.index'));
@@ -362,7 +429,10 @@ class StockOutDiscountTest extends TestCase
             'item_id' => $allowedItem->id,
             'user_id' => $mra->id,
         ]);
-        $this->assertSame(8, $allowedItem->fresh()->stok_items);
+        $this->assertSame(10, $allowedItem->fresh()->stok_items);
+        $this->assertSame(8, MraItemStock::where('item_id', $allowedItem->id)
+            ->where('user_id', $mra->id)
+            ->value('quantity'));
     }
 
     public function test_mra_cannot_update_a_stockout_to_an_item_with_an_unlisted_code(): void

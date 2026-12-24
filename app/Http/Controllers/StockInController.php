@@ -7,6 +7,7 @@ use App\Models\Item;
 use App\Models\StockIn;
 use App\Models\StockInEditRequest;
 use App\Models\User;
+use App\Services\MraInventoryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -14,6 +15,8 @@ use Illuminate\Validation\ValidationException;
 
 class StockInController extends Controller
 {
+    public function __construct(private readonly MraInventoryService $inventory) {}
+
     public function index(Request $request)
     {
         /** @var User $user */
@@ -33,6 +36,7 @@ class StockInController extends Controller
 
         if ($user->isMra()) {
             $query->whereIn('kode_items', Item::MRA_ISSUABLE_CODES);
+            $query->whereHas('stockIns', fn ($stockInQuery) => $stockInQuery->where('recipient_user_id', $user->id));
         }
 
         if ($request->filled('search')) {
@@ -47,14 +51,17 @@ class StockInController extends Controller
         if ($user->isMra()) {
             $latestStockIns = StockIn::query()
                 ->whereIn('item_id', $items->getCollection()->modelKeys())
-                ->where('user_id', $user->id)
+                ->where('recipient_user_id', $user->id)
                 ->latest('tanggal')
                 ->latest('id')
                 ->get()
                 ->unique('item_id')
                 ->keyBy('item_id');
             $items->getCollection()->each(
-                fn (Item $item) => $item->setRelation('latestStockIn', $latestStockIns->get($item->id)),
+                function (Item $item) use ($latestStockIns, $user): void {
+                    $item->setRelation('latestStockIn', $latestStockIns->get($item->id));
+                    $item->setAttribute('stok_items', $this->inventory->quantity($item, $user));
+                },
             );
         }
 
@@ -69,9 +76,20 @@ class StockInController extends Controller
     {
         /** @var User $user */
         $user = Auth::user();
-        $items = $user->isAdminHo() ? Item::orderBy('nama_items')->get() : Item::where('cabang_id', $user->cabang_id)->orderBy('nama_items')->get();
+        $itemsQuery = $user->isAdminHo()
+            ? Item::query()
+            : Item::where('cabang_id', $user->cabang_id);
+        if ($user->isMra()) {
+            $itemsQuery->whereIn('kode_items', Item::MRA_ISSUABLE_CODES);
+        }
+        $items = $itemsQuery->orderBy('nama_items')->get();
+        $recipientUsers = User::query()
+            ->whereIn('role', ['staff_cabang', 'mra'])
+            ->when($user->isMra(), fn ($query) => $query->whereKey($user->id))
+            ->orderBy('name')
+            ->get(['id', 'name', 'role', 'cabang_id']);
 
-        return view('stockin.create', compact('items'));
+        return view('stockin.create', compact('items', 'recipientUsers'));
     }
 
     public function show(StockIn $stockIn)
@@ -80,18 +98,19 @@ class StockInController extends Controller
         /** @var User $user */
         $user = Auth::user();
 
-        if ($user->isMra() && (int) $stockIn->user_id !== (int) $user->getKey()) {
+        if ($user->isMra() && (int) $stockIn->recipient_user_id !== (int) $user->getKey()) {
             abort(403, 'MRA hanya dapat melihat transaksi barang masuk sendiri.');
         }
 
         $stockIn->load([
             'item.stockIns' => fn ($query) => $query
-                ->with(['cabang', 'user'])
-                ->when($user->isMra(), fn ($query) => $query->where('user_id', $user->id))
+                ->with(['cabang', 'user', 'recipient'])
+                ->when($user->isMra(), fn ($query) => $query->where('recipient_user_id', $user->id))
                 ->latest('tanggal')
                 ->latest('id'),
             'cabang',
             'user',
+            'recipient',
         ]);
 
         return view('stockin.show', compact('stockIn'));
@@ -102,13 +121,24 @@ class StockInController extends Controller
         $this->authorizeCabang($stockIn);
         /** @var User $user */
         $user = Auth::user();
-        $items = $user->isAdminHo()
-            ? Item::orderBy('nama_items')->get()
-            : Item::where('cabang_id', $user->cabang_id)->orderBy('nama_items')->get();
+        $itemsQuery = $user->isAdminHo()
+            ? Item::query()
+            : Item::where('cabang_id', $user->cabang_id);
+        if ($user->isMra()) {
+            $itemsQuery->whereIn('kode_items', Item::MRA_ISSUABLE_CODES);
+        }
+        $items = $itemsQuery->orderBy('nama_items')->get();
+        $recipientUsers = User::query()
+            ->whereIn('role', ['staff_cabang', 'mra'])
+            ->when($user->isMra(), fn ($query) => $query->whereKey($user->id))
+            ->orderBy('name')
+            ->get(['id', 'name', 'role', 'cabang_id']);
 
         $stockIn->load(['item', 'cabang']);
+        $recipient = $stockIn->recipient_user_id ? User::find($stockIn->recipient_user_id) : null;
+        $currentStock = $this->inventory->quantity($stockIn->item, $recipient);
 
-        return view('stockin.edit', compact('stockIn', 'items'));
+        return view('stockin.edit', compact('stockIn', 'items', 'recipientUsers', 'currentStock'));
     }
 
     public function store(Request $request)
@@ -118,6 +148,7 @@ class StockInController extends Controller
 
         $data = $request->validate([
             'item_id' => 'required|exists:items,id',
+            'recipient_user_id' => 'nullable|exists:users,id',
             'jumlah' => 'required|integer|min:1',
             'tanggal' => 'required|date',
             'sumber' => 'nullable|string|max:150',
@@ -129,8 +160,9 @@ class StockInController extends Controller
         if (! $user->isAdminHo() && $item->cabang_id !== $user->cabang_id) {
             abort(403, 'Anda tidak memiliki akses ke item cabang lain.');
         }
+        $recipient = $this->resolveRecipient($data['recipient_user_id'] ?? null, $item, $user);
 
-        DB::transaction(function () use ($data, $item, $user) {
+        DB::transaction(function () use ($data, $item, $user, $recipient) {
             StockIn::create([
                 'item_id' => $item->id,
                 'cabang_id' => $item->cabang_id,
@@ -139,10 +171,10 @@ class StockInController extends Controller
                 'sumber' => $data['sumber'] ?? null,
                 'keterangan' => $data['keterangan'] ?? null,
                 'user_id' => $user->id,
+                'recipient_user_id' => $recipient?->id,
             ]);
 
-            // Barang masuk langsung menambah stok
-            $item->increment('stok_items', $data['jumlah']);
+            $this->inventory->increase($item, $recipient, (int) $data['jumlah']);
         });
 
         return redirect()->route('stockin.index')->with('success', 'Barang masuk berhasil dicatat & stok bertambah.');
@@ -156,6 +188,7 @@ class StockInController extends Controller
 
         $data = $request->validate([
             'item_id' => 'required|exists:items,id',
+            'recipient_user_id' => 'nullable|exists:users,id',
             'jumlah' => 'required|integer|min:1',
             'tanggal' => 'required|date',
             'sumber' => 'nullable|string|max:150',
@@ -166,6 +199,7 @@ class StockInController extends Controller
         if (! $user->isAdminHo() && $newItem->cabang_id !== $user->cabang_id) {
             abort(403, 'Anda tidak memiliki akses ke item cabang lain.');
         }
+        $recipient = $this->resolveRecipient($data['recipient_user_id'] ?? null, $newItem, $user);
 
         if (! $user->isAdminHo()) {
             if (StockInEditRequest::where('stock_in_id', $stockIn->id)->where('status', 'pending')->exists()) {
@@ -176,6 +210,8 @@ class StockInController extends Controller
                 'stock_in_id' => $stockIn->id,
                 'old_item_id' => $stockIn->item_id,
                 'new_item_id' => $newItem->id,
+                'old_recipient_user_id' => $stockIn->recipient_user_id,
+                'new_recipient_user_id' => $recipient?->id,
                 'old_jumlah' => $stockIn->jumlah,
                 'new_jumlah' => $data['jumlah'],
                 'old_tanggal' => $stockIn->tanggal,
@@ -191,38 +227,21 @@ class StockInController extends Controller
             return redirect()->route('stockin.index')->with('success', 'Perubahan barang masuk diajukan dan menunggu approval administrator.');
         }
 
-        DB::transaction(function () use ($data, $stockIn) {
+        DB::transaction(function () use ($data, $stockIn, $recipient) {
             $oldItem = Item::whereKey($stockIn->item_id)->lockForUpdate()->firstOrFail();
             $newItem = Item::whereKey($data['item_id'])->lockForUpdate()->firstOrFail();
+            $oldRecipient = $stockIn->recipient_user_id ? User::find($stockIn->recipient_user_id) : null;
 
-            if ($oldItem->is($newItem)) {
+            if ($oldItem->is($newItem) && (int) $stockIn->recipient_user_id === (int) $recipient?->id) {
                 $quantityDifference = (int) $data['jumlah'] - (int) $stockIn->jumlah;
-                if ($quantityDifference > 0 && $oldItem->stok_items < $quantityDifference) {
-                    throw ValidationException::withMessages([
-                        'jumlah' => 'Stok saat ini tidak mencukupi untuk menambah jumlah barang masuk.',
-                    ]);
-                }
-
-                if ($quantityDifference < 0 && $oldItem->stok_items < abs($quantityDifference)) {
-                    throw ValidationException::withMessages([
-                        'jumlah' => 'Jumlah tidak dapat dikurangi karena sebagian stok sudah terpakai.',
-                    ]);
-                }
-
                 if ($quantityDifference > 0) {
-                    $oldItem->increment('stok_items', $quantityDifference);
+                    $this->inventory->increase($oldItem, $recipient, $quantityDifference);
                 } elseif ($quantityDifference < 0) {
-                    $oldItem->decrement('stok_items', abs($quantityDifference));
+                    $this->inventory->decrease($oldItem, $recipient, abs($quantityDifference));
                 }
             } else {
-                if ($oldItem->stok_items < $stockIn->jumlah) {
-                    throw ValidationException::withMessages([
-                        'item_id' => 'Barang masuk ini tidak dapat dipindahkan karena stok item sebelumnya sudah terpakai.',
-                    ]);
-                }
-
-                $oldItem->decrement('stok_items', $stockIn->jumlah);
-                $newItem->increment('stok_items', $data['jumlah']);
+                $this->inventory->decrease($oldItem, $oldRecipient, (int) $stockIn->jumlah, 'item_id');
+                $this->inventory->increase($newItem, $recipient, (int) $data['jumlah']);
             }
 
             $stockIn->update([
@@ -232,6 +251,7 @@ class StockInController extends Controller
                 'tanggal' => $data['tanggal'],
                 'sumber' => $data['sumber'] ?? null,
                 'keterangan' => $data['keterangan'] ?? null,
+                'recipient_user_id' => $recipient?->id,
             ]);
         });
 
@@ -244,11 +264,12 @@ class StockInController extends Controller
 
         $deleted = DB::transaction(function () use ($stockIn): bool {
             $item = Item::whereKey($stockIn->item_id)->lockForUpdate()->firstOrFail();
-            if ($item->stok_items < $stockIn->jumlah) {
+            $recipient = $stockIn->recipient_user_id ? User::find($stockIn->recipient_user_id) : null;
+            if ($this->inventory->quantity($item, $recipient) < $stockIn->jumlah) {
                 return false;
             }
 
-            $item->decrement('stok_items', $stockIn->jumlah);
+            $this->inventory->decrease($item, $recipient, (int) $stockIn->jumlah);
             $stockIn->delete();
 
             return true;
@@ -271,9 +292,40 @@ class StockInController extends Controller
 
         if ($user->isMra()) {
             $stockIn->loadMissing('item');
-            if (! in_array($stockIn->item?->kode_items, Item::MRA_ISSUABLE_CODES, true)) {
+            if (
+                (int) $stockIn->recipient_user_id !== (int) $user->getKey()
+                || ! in_array($stockIn->item?->kode_items, Item::MRA_ISSUABLE_CODES, true)
+            ) {
                 abort(403, 'MRA hanya dapat melihat transaksi untuk item yang diizinkan.');
             }
         }
+    }
+
+    private function resolveRecipient(?int $recipientUserId, Item $item, User $user): ?User
+    {
+        $hasMraAtBranch = User::query()
+            ->where('role', 'mra')
+            ->where('cabang_id', $item->cabang_id)
+            ->exists();
+        $recipient = $recipientUserId ? User::findOrFail($recipientUserId) : null;
+
+        if ($hasMraAtBranch && ! $recipient) {
+            throw ValidationException::withMessages([
+                'recipient_user_id' => 'Pilih user tujuan untuk cabang yang memiliki MRA.',
+            ]);
+        }
+
+        if ($recipient && (
+            (int) $recipient->cabang_id !== (int) $item->cabang_id
+            || ! in_array($recipient->role, ['staff_cabang', 'mra'], true)
+            || ($recipient->isMra() && ! in_array($item->kode_items, Item::MRA_ISSUABLE_CODES, true))
+            || ($user->isMra() && (int) $recipient->id !== (int) $user->id)
+        )) {
+            throw ValidationException::withMessages([
+                'recipient_user_id' => 'User tujuan tidak sesuai dengan cabang atau item yang dipilih.',
+            ]);
+        }
+
+        return $recipient;
     }
 }

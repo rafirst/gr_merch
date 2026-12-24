@@ -50,7 +50,7 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/transfers', [TransferBarangController::class, 'index'])->name('transfers.index');
     Route::post('/transfers/{transferBarang}/receive', [TransferBarangController::class, 'receive'])
-        ->middleware('role:staff_cabang')->name('transfers.receive');
+        ->middleware('role:staff_cabang,mra')->name('transfers.receive');
     Route::get('/transfers/{transferBarang}/proof/{proofIndex}', [TransferBarangController::class, 'proof'])
         ->whereNumber('proofIndex')->name('transfers.proof');
 

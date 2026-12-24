@@ -7,6 +7,7 @@ use App\Models\Item;
 use App\Models\TransferBarang;
 use App\Models\TransferBarangItem;
 use App\Models\User;
+use App\Services\MraInventoryService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,13 +23,15 @@ use Throwable;
 
 class TransferBarangController extends Controller
 {
+    public function __construct(private readonly MraInventoryService $inventory) {}
+
     public function index(Request $request): View
     {
         /** @var User $user */
         $user = Auth::user();
 
         if ($user->canViewAllData() || $user->role === 'adh') {
-            $query = TransferBarang::with(['fromCabang', 'toCabang', 'creator', 'items.sourceItem']);
+            $query = TransferBarang::with(['fromCabang', 'toCabang', 'destinationUser', 'creator', 'items.sourceItem']);
 
             if (! $user->canViewAllData()) {
                 $query->where(function ($branchQuery) use ($user): void {
@@ -66,9 +69,17 @@ class TransferBarangController extends Controller
                 : TransferBarang::STATUS_PROSES;
         }
 
-        $query = TransferBarang::with(['fromCabang', 'creator', 'items.sourceItem'])
+        $query = TransferBarang::with(['fromCabang', 'creator', 'destinationUser', 'items.sourceItem'])
             ->where('to_cabang_id', $user->cabang_id)
             ->whereIn('status', [TransferBarang::STATUS_PROSES, TransferBarang::STATUS_DITERIMA]);
+        if ($user->isMra()) {
+            $query->where('to_user_id', $user->id);
+        } elseif ($user->isStaffCabang()) {
+            $query->where(function ($recipientQuery) use ($user): void {
+                $recipientQuery->where('to_user_id', $user->id)
+                    ->orWhereNull('to_user_id');
+            });
+        }
 
         if (in_array($status, [TransferBarang::STATUS_PROSES, TransferBarang::STATUS_DITERIMA], true)) {
             $query->where('status', $status);
@@ -103,7 +114,7 @@ class TransferBarangController extends Controller
         $user = Auth::user();
         $this->authorizeTransferAccess($user, $transferBarang);
 
-        $transferBarang->load(['fromCabang', 'toCabang', 'creator', 'receiver', 'items.sourceItem', 'items.targetItem']);
+        $transferBarang->load(['fromCabang', 'toCabang', 'creator', 'receiver', 'destinationUser', 'items.sourceItem', 'items.targetItem']);
 
         return view('transfers.show', ['transfer' => $transferBarang]);
     }
@@ -135,10 +146,29 @@ class TransferBarangController extends Controller
             default => abort(404),
         };
 
-        return $disk->response($proofPath, basename($proofPath), [
+        $stream = $disk->readStream($proofPath);
+        if (! is_resource($stream)) {
+            throw new RuntimeException('Bukti foto transfer gagal dibuka.');
+        }
+
+        $response = response()->stream(static function () use ($stream): void {
+            try {
+                fpassthru($stream);
+            } finally {
+                fclose($stream);
+            }
+        }, 200, [
             'Content-Type' => $contentType,
+            'Content-Length' => $disk->size($proofPath),
             'X-Content-Type-Options' => 'nosniff',
-        ], 'inline');
+        ]);
+        $filename = basename($proofPath);
+        $response->headers->set(
+            'Content-Disposition',
+            $response->headers->makeDisposition('inline', $filename),
+        );
+
+        return $response;
     }
 
     public function edit(TransferBarang $transferBarang): View
@@ -148,6 +178,10 @@ class TransferBarangController extends Controller
         $transferBarang->load(['items.sourceItem']);
         $cabangs = Cabang::orderBy('nama_cabang')->get();
         $items = Item::with('cabang')->orderBy('nama_items')->get();
+        $recipientUsers = User::query()
+            ->whereIn('role', ['staff_cabang', 'mra'])
+            ->orderBy('name')
+            ->get(['id', 'name', 'role', 'cabang_id']);
         $stockAdjustments = $transferBarang->items
             ->groupBy('source_item_id')
             ->map(fn (Collection $lines): int => (int) $lines->sum('jumlah_dikirim'));
@@ -157,6 +191,7 @@ class TransferBarangController extends Controller
             'transfer' => $transferBarang,
             'cabangs' => $cabangs,
             'items' => $items,
+            'recipientUsers' => $recipientUsers,
             'stockAdjustments' => $stockAdjustments,
             'itemStockSummaries' => $itemStockSummaries,
         ]);
@@ -166,10 +201,14 @@ class TransferBarangController extends Controller
     {
         $cabangs = Cabang::orderBy('nama_cabang')->get();
         $items = Item::with('cabang')->orderBy('nama_items')->get();
+        $recipientUsers = User::query()
+            ->whereIn('role', ['staff_cabang', 'mra'])
+            ->orderBy('name')
+            ->get(['id', 'name', 'role', 'cabang_id']);
         $stockAdjustments = collect();
         $itemStockSummaries = $this->buildItemStockSummaries($items, $cabangs, $stockAdjustments);
 
-        return view('transfers.create', compact('cabangs', 'items', 'itemStockSummaries', 'stockAdjustments'));
+        return view('transfers.create', compact('cabangs', 'items', 'recipientUsers', 'itemStockSummaries', 'stockAdjustments'));
     }
 
     private function buildItemStockSummaries(Collection $items, Collection $cabangs, Collection $stockAdjustments): Collection
@@ -197,19 +236,24 @@ class TransferBarangController extends Controller
         /** @var User $user */
         $user = Auth::user();
         $data = $request->validate([
-            'from_cabang_id' => 'required|exists:cabangs,id|different:to_cabang_id',
+            'from_cabang_id' => 'required|exists:cabangs,id',
             'to_cabang_id' => 'required|exists:cabangs,id',
+            'to_user_id' => 'nullable|exists:users,id',
             'items' => 'required|array|min:1',
             'items.*.item_id' => 'required|integer|distinct|exists:items,id',
             'items.*.jumlah_dikirim' => 'required|integer|min:1',
             'bukti_foto' => 'nullable|array|max:5',
             'bukti_foto.*' => 'required|image|mimes:jpg,jpeg,png,webp|max:5120',
         ]);
+        $recipient = $this->resolveDestinationUser(
+            isset($data['to_user_id']) ? (int) $data['to_user_id'] : null,
+            (int) $data['to_cabang_id'],
+        );
 
         $proofPhotoPaths = $this->storeProofPhotos($data['bukti_foto'] ?? []);
 
         try {
-            DB::transaction(function () use ($data, $user, $proofPhotoPaths): void {
+            DB::transaction(function () use ($data, $user, $recipient, $proofPhotoPaths): void {
                 $itemIds = collect($data['items'])->pluck('item_id')->sort()->values();
                 $sourceItems = Item::whereIn('id', $itemIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
@@ -225,11 +269,13 @@ class TransferBarangController extends Controller
                             "items.{$index}.jumlah_dikirim" => "Stok {$sourceItem->nama_items} tidak mencukupi. Stok tersedia: {$sourceItem->stok_items}.",
                         ]);
                     }
+                    $this->authorizeDestinationItem($recipient, $sourceItem);
                 }
 
                 $transfer = TransferBarang::create([
                     'from_cabang_id' => $data['from_cabang_id'],
                     'to_cabang_id' => $data['to_cabang_id'],
+                    'to_user_id' => $recipient?->id,
                     'created_by' => $user->id,
                     'status' => TransferBarang::STATUS_PROSES,
                     'sent_at' => now(),
@@ -257,8 +303,9 @@ class TransferBarangController extends Controller
     public function update(Request $request, TransferBarang $transferBarang): RedirectResponse
     {
         $data = $request->validate([
-            'from_cabang_id' => 'required|exists:cabangs,id|different:to_cabang_id',
+            'from_cabang_id' => 'required|exists:cabangs,id',
             'to_cabang_id' => 'required|exists:cabangs,id',
+            'to_user_id' => 'nullable|exists:users,id',
             'items' => 'required|array|min:1',
             'items.*.item_id' => 'required|integer|distinct|exists:items,id',
             'items.*.jumlah_dikirim' => 'required|integer|min:1',
@@ -267,12 +314,16 @@ class TransferBarangController extends Controller
             'hapus_bukti_foto' => 'nullable|array',
             'hapus_bukti_foto.*' => 'nullable|string|max:255',
         ]);
+        $recipient = $this->resolveDestinationUser(
+            isset($data['to_user_id']) ? (int) $data['to_user_id'] : null,
+            (int) $data['to_cabang_id'],
+        );
 
         $proofPhotoPaths = $this->storeProofPhotos($data['bukti_foto'] ?? []);
         $proofPhotosToDelete = [];
 
         try {
-            DB::transaction(function () use ($data, $transferBarang, $proofPhotoPaths, &$proofPhotosToDelete): void {
+            DB::transaction(function () use ($data, $transferBarang, $recipient, $proofPhotoPaths, &$proofPhotosToDelete): void {
                 $transfer = TransferBarang::whereKey($transferBarang->id)->lockForUpdate()->firstOrFail();
                 if ($transfer->status !== TransferBarang::STATUS_PROSES) {
                     throw ValidationException::withMessages(['transfer' => 'Hanya transfer berstatus proses yang dapat diubah.']);
@@ -314,11 +365,13 @@ class TransferBarangController extends Controller
                             "items.{$index}.jumlah_dikirim" => "Stok {$item->nama_items} tidak mencukupi. Stok tersedia: {$item->stok_items}.",
                         ]);
                     }
+                    $this->authorizeDestinationItem($recipient, $item);
                 }
 
                 $transfer->update([
                     'from_cabang_id' => $data['from_cabang_id'],
                     'to_cabang_id' => $data['to_cabang_id'],
+                    'to_user_id' => $recipient?->id,
                     'bukti_foto' => array_merge($remainingProofPhotos, $proofPhotoPaths),
                 ]);
                 $transfer->items()->delete();
@@ -368,15 +421,64 @@ class TransferBarangController extends Controller
 
     private function authorizeTransferAccess(User $user, TransferBarang $transferBarang): void
     {
+        $isDestinationBranchUser = $user->cabang_id !== null
+            && (int) $transferBarang->to_cabang_id === (int) $user->cabang_id;
+        $isAssignedRecipient = $transferBarang->to_user_id === null
+            || (int) $transferBarang->to_user_id === (int) $user->id
+            || $user->role === 'adh';
+
         abort_unless(
             $user->canViewAllData()
-                || ($user->cabang_id !== null && (
-                    (int) $transferBarang->to_cabang_id === (int) $user->cabang_id
-                    || ($user->role === 'adh' && (int) $transferBarang->from_cabang_id === (int) $user->cabang_id)
-                )),
+                || ($isDestinationBranchUser && $isAssignedRecipient)
+                || ($user->role === 'adh' && (int) $transferBarang->from_cabang_id === (int) $user->cabang_id),
             403,
             'Anda tidak memiliki akses ke transfer cabang lain.'
         );
+    }
+
+    private function resolveDestinationUser(?int $recipientUserId, int $destinationBranchId): ?User
+    {
+        $hasMraAtDestination = User::query()
+            ->where('role', 'mra')
+            ->where('cabang_id', $destinationBranchId)
+            ->exists();
+
+        if (! $hasMraAtDestination) {
+            if ($recipientUserId !== null) {
+                throw ValidationException::withMessages([
+                    'to_user_id' => 'User Tujuan hanya dapat dipilih jika cabang tujuan memiliki MRA.',
+                ]);
+            }
+
+            return null;
+        }
+
+        if ($recipientUserId === null) {
+            throw ValidationException::withMessages([
+                'to_user_id' => 'Pilih User Tujuan untuk cabang yang memiliki MRA.',
+            ]);
+        }
+
+        $recipient = User::findOrFail($recipientUserId);
+        if (
+            (int) $recipient->cabang_id !== $destinationBranchId
+            || ! in_array($recipient->role, ['staff_cabang', 'mra'], true)
+        ) {
+            throw ValidationException::withMessages([
+                'to_user_id' => 'User Tujuan harus merupakan CRC atau MRA pada cabang tujuan.',
+            ]);
+        }
+
+        return $recipient;
+    }
+
+    private function authorizeDestinationItem(?User $recipient, Item $item): void
+    {
+        if ($recipient?->isMra() && ! in_array($item->kode_items, Item::MRA_ISSUABLE_CODES, true)) {
+            throw ValidationException::withMessages([
+                'items' => 'MRA hanya dapat menerima item berkode KD-TAG-26 atau KM-TAG-26.',
+            ]);
+        }
     }
 
     public function destroy(TransferBarang $transferBarang): RedirectResponse
@@ -396,10 +498,14 @@ class TransferBarangController extends Controller
             $lockedItems = Item::whereIn('id', $itemIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
             if ($transfer->status === TransferBarang::STATUS_DITERIMA) {
+                $recipient = $transfer->to_user_id ? User::find($transfer->to_user_id) : null;
                 foreach ($lines as $line) {
                     if ($line->jumlah_diterima > 0) {
                         $targetItem = $lockedItems->get($line->target_item_id);
-                        if (! $targetItem || $targetItem->stok_items < $line->jumlah_diterima) {
+                        if (
+                            ! $targetItem
+                            || $this->inventory->quantity($targetItem, $recipient) < $line->jumlah_diterima
+                        ) {
                             throw ValidationException::withMessages([
                                 'transfer' => 'Transfer tidak dapat dibatalkan karena stok yang diterima sudah terpakai.',
                             ]);
@@ -408,10 +514,16 @@ class TransferBarangController extends Controller
                 }
             }
 
+            $recipient = $transfer->to_user_id ? User::find($transfer->to_user_id) : null;
             foreach ($lines as $line) {
                 $lockedItems->get($line->source_item_id)->increment('stok_items', $line->jumlah_dikirim);
                 if ($transfer->status === TransferBarang::STATUS_DITERIMA && $line->jumlah_diterima > 0) {
-                    $lockedItems->get($line->target_item_id)->decrement('stok_items', $line->jumlah_diterima);
+                    $this->inventory->decrease(
+                        $lockedItems->get($line->target_item_id),
+                        $recipient,
+                        (int) $line->jumlah_diterima,
+                        'transfer',
+                    );
                 }
             }
 
@@ -425,7 +537,12 @@ class TransferBarangController extends Controller
     {
         /** @var User $user */
         $user = Auth::user();
-        abort_unless(! $user->isAdminHo() && (int) $transferBarang->to_cabang_id === (int) $user->cabang_id, 403);
+        abort_unless(
+            ! $user->isAdminHo()
+                && (int) $transferBarang->to_cabang_id === (int) $user->cabang_id
+                && ($transferBarang->to_user_id === null || (int) $transferBarang->to_user_id === (int) $user->id),
+            403,
+        );
 
         $data = $request->validate([
             'items' => 'required|array',
@@ -444,6 +561,7 @@ class TransferBarangController extends Controller
                 throw ValidationException::withMessages(['items' => 'Detail penerimaan transfer tidak lengkap.']);
             }
 
+            $recipient = $transfer->to_user_id ? User::findOrFail($transfer->to_user_id) : null;
             foreach ($lines as $line) {
                 $receivedValue = $data['items'][$line->id]['jumlah_diterima'] ?? null;
                 $note = trim($data['items'][$line->id]['catatan_selisih'] ?? '');
@@ -474,7 +592,7 @@ class TransferBarangController extends Controller
                 );
 
                 if ($received > 0) {
-                    $targetItem->increment('stok_items', $received);
+                    $this->inventory->increase($targetItem, $recipient, $received);
                 }
                 $line->update([
                     'target_item_id' => $targetItem->id,
@@ -490,6 +608,11 @@ class TransferBarangController extends Controller
             ]);
         });
 
-        return redirect()->route('transfers.index', ['tab' => 'received'])->with('success', 'Transfer berhasil diterima dan stok cabang Anda telah diperbarui.');
+        return redirect()->route('transfers.index', ['tab' => 'received'])->with(
+            'success',
+            $user->isMra()
+                ? 'Transfer berhasil diterima dan stok MRA Anda telah diperbarui.'
+                : 'Transfer berhasil diterima dan stok cabang Anda telah diperbarui.',
+        );
     }
 }

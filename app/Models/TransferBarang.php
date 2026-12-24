@@ -15,7 +15,7 @@ class TransferBarang extends Model
     public const STATUS_BATAL = 'batal';
 
     protected $fillable = [
-        'from_cabang_id', 'to_cabang_id', 'created_by', 'received_by',
+        'from_cabang_id', 'to_cabang_id', 'to_user_id', 'created_by', 'received_by',
         'status', 'sent_at', 'received_at', 'bukti_foto',
     ];
 
@@ -36,6 +36,11 @@ class TransferBarang extends Model
     public function toCabang(): BelongsTo
     {
         return $this->belongsTo(Cabang::class, 'to_cabang_id');
+    }
+
+    public function destinationUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'to_user_id');
     }
 
     public function creator(): BelongsTo

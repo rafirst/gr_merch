@@ -7,6 +7,7 @@
         : [['item_id' => '', 'jumlah_dikirim' => '']]);
     $sourceBranchId = old('from_cabang_id', $isEditing ? $transfer->from_cabang_id : '');
     $destinationBranchId = old('to_cabang_id', $isEditing ? $transfer->to_cabang_id : '');
+    $destinationUserId = old('to_user_id', $isEditing ? $transfer->to_user_id : '');
 @endphp
 
 <form action="{{ $isEditing ? route('transfers.update', $transfer) : route('transfers.store') }}" method="POST" enctype="multipart/form-data" id="transferForm" class="transfer-create-layout">
@@ -40,8 +41,22 @@
                         @endforeach
                     </select>
                 </div>
+                <div class="form-group transfer-destination-user-field" id="destinationUserField" hidden>
+                    <label for="toUser"><i class="fas fa-user"></i> User Tujuan</label>
+                    <select id="toUser" name="to_user_id" class="form-control">
+                        <option value="">Pilih CRC / MRA</option>
+                        @foreach($recipientUsers as $recipientUser)
+                            <option value="{{ $recipientUser->id }}" data-cabang-id="{{ $recipientUser->cabang_id }}" data-role="{{ $recipientUser->role }}" @selected((string) $destinationUserId === (string) $recipientUser->id)>
+                                {{ $recipientUser->role === 'mra' ? 'MRA' : 'CRC' }} — {{ $recipientUser->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                    @error('to_user_id')
+                        <small class="text-danger">{{ $message }}</small>
+                    @enderror
+                </div>
             </div>
-            <small class="transfer-route-hint" id="transferRouteHint"><i class="fas fa-info-circle"></i> Cabang asal dan tujuan harus berbeda.</small>
+            <small class="transfer-route-hint" id="transferRouteHint"><i class="fas fa-info-circle"></i> Cabang asal dan tujuan boleh sama.</small>
         </section>
 
         <section class="transfer-create-section transfer-items-section">
@@ -124,7 +139,7 @@
         <div class="transfer-summary-route">
             <div class="transfer-summary-branch"><span class="transfer-summary-icon"><i class="fas fa-warehouse"></i></span><div><small>Dari</small><strong>Cabang Asal</strong><span data-summary-from>-</span></div></div>
             <i class="fas fa-arrow-down transfer-summary-direction" aria-hidden="true"></i>
-            <div class="transfer-summary-branch"><span class="transfer-summary-icon"><i class="fas fa-warehouse"></i></span><div><small>Ke</small><strong>Cabang Tujuan</strong><span data-summary-to>-</span></div></div>
+            <div class="transfer-summary-branch"><span class="transfer-summary-icon"><i class="fas fa-warehouse"></i></span><div><small>Ke</small><strong>Cabang Tujuan</strong><span data-summary-to>-</span><small data-summary-to-user hidden></small></div></div>
         </div>
         <div class="transfer-summary-stat"><i class="fas fa-boxes"></i><div><small>Total Item</small><strong data-summary-items>0 item</strong></div></div>
         <div class="transfer-summary-stat"><i class="fas fa-dolly"></i><div><small>Total Qty Transfer</small><strong data-summary-quantity>0 pcs</strong></div></div>
@@ -182,6 +197,8 @@
     .transfer-route-fields label { display:block; margin-bottom:.3rem; color:rgba(244,247,250,.76); font-size:.74rem; }
     .transfer-route-fields label i { margin-right:.25rem; color:#b7c3ce; }
     .transfer-route-fields .form-control { height:34px; padding:.35rem .5rem; font-size:.75rem; }
+    .transfer-destination-user-field { grid-column:1 / -1; }
+    .transfer-destination-user-field[hidden] { display:none !important; }
     .transfer-route-arrow { display:flex; height:34px; align-items:center; justify-content:center; color:#c8d2dc; }
     .transfer-route-hint { display:block; margin-top:.55rem; color:rgba(244,247,250,.52); font-size:.68rem; }
     .transfer-route-hint i { margin-right:.2rem; }
@@ -310,6 +327,9 @@
     const itemRows = document.getElementById('transferItems');
     const fromCabang = document.getElementById('fromCabang');
     const toCabang = document.getElementById('toCabang');
+    const destinationUserField = document.getElementById('destinationUserField');
+    const toUser = document.getElementById('toUser');
+    const destinationUserOptions = Array.from(toUser.options).slice(1);
     const rowTemplate = document.getElementById('transferItemRowTemplate');
     const totalItems = document.querySelector('[data-total-items]');
     const totalQuantity = document.querySelector('[data-total-quantity]');
@@ -318,6 +338,7 @@
     const summaryQuantity = document.querySelector('[data-summary-quantity]');
     const summaryFrom = document.querySelector('[data-summary-from]');
     const summaryTo = document.querySelector('[data-summary-to]');
+    const summaryToUser = document.querySelector('[data-summary-to-user]');
     const summaryStatus = document.querySelector('.transfer-summary-status');
     const summaryStatusText = document.querySelector('[data-summary-status]');
     const routeHint = document.getElementById('transferRouteHint');
@@ -433,13 +454,21 @@
     }
 
     function updateBranchSelection() {
-        const sameBranch = fromCabang.value !== '' && fromCabang.value === toCabang.value;
-        fromCabang.setCustomValidity(sameBranch ? 'Cabang asal dan tujuan harus berbeda.' : '');
-        toCabang.setCustomValidity(sameBranch ? 'Cabang asal dan tujuan harus berbeda.' : '');
-        routeHint.classList.toggle('is-invalid', sameBranch);
-        routeHint.innerHTML = sameBranch
-            ? '<i class="fas fa-exclamation-circle"></i> Cabang asal dan tujuan harus berbeda.'
-            : '<i class="fas fa-info-circle"></i> Cabang asal dan tujuan harus berbeda.';
+        const hasMraAtDestination = destinationUserOptions.some((option) =>
+            option.dataset.cabangId === toCabang.value && option.dataset.role === 'mra'
+        );
+        destinationUserField.hidden = !hasMraAtDestination;
+        toUser.required = hasMraAtDestination;
+        destinationUserOptions.forEach((option) => {
+            option.hidden = option.dataset.cabangId !== toCabang.value;
+        });
+        if (!hasMraAtDestination || (toUser.value && toUser.selectedOptions[0]?.dataset.cabangId !== toCabang.value)) {
+            toUser.value = '';
+        }
+        routeHint.classList.remove('is-invalid');
+        routeHint.innerHTML = hasMraAtDestination
+            ? '<i class="fas fa-info-circle"></i> Pilih user tujuan untuk cabang yang memiliki MRA.'
+            : '<i class="fas fa-info-circle"></i> Cabang asal dan tujuan boleh sama.';
         itemRows.querySelectorAll('[data-transfer-item-row]').forEach(updateRow);
         updateSummary();
     }
@@ -456,10 +485,14 @@
         });
         const sourceName = fromCabang.selectedOptions[0]?.value ? fromCabang.selectedOptions[0].textContent.trim() : '-';
         const destinationName = toCabang.selectedOptions[0]?.value ? toCabang.selectedOptions[0].textContent.trim() : '-';
-        const isReady = Boolean(fromCabang.value && toCabang.value && !fromCabang.validity.customError && selectedRows.length && quantity > 0 && !hasInvalidQuantity);
+        const destinationUserName = toUser.selectedOptions[0]?.value ? toUser.selectedOptions[0].textContent.trim() : '';
+        const hasDestinationUser = !toUser.required || Boolean(toUser.value);
+        const isReady = Boolean(fromCabang.value && toCabang.value && hasDestinationUser && selectedRows.length && quantity > 0 && !hasInvalidQuantity);
 
         summaryFrom.textContent = sourceName;
         summaryTo.textContent = destinationName;
+        summaryToUser.textContent = destinationUserName;
+        summaryToUser.hidden = !destinationUserName || destinationUserField.hidden;
         totalItems.textContent = `${selectedRows.length} item`;
         totalQuantity.textContent = `${quantity} pcs`;
         summaryItems.textContent = `${selectedRows.length} item`;
@@ -593,6 +626,7 @@
 
     fromCabang.addEventListener('change', updateBranchSelection);
     toCabang.addEventListener('change', updateBranchSelection);
+    toUser.addEventListener('change', updateSummary);
     itemRows.addEventListener('input', (event) => {
         if (event.target.matches('.transfer-item-search')) {
             updateItemSelection(event.target);

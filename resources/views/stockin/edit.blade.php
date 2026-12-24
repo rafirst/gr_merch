@@ -36,8 +36,23 @@
                 </div>
                 <div class="form-group col-md-4">
                     <label for="current_stock">Stok Saat Ini</label>
-                    <input type="text" id="current_stock" class="form-control stockin-current-stock" value="{{ old('item_id', $stockIn->item_id) == $stockIn->item_id ? $stockIn->item->stok_items : 0 }}" readonly>
+                    <input type="text" id="current_stock" class="form-control stockin-current-stock" value="{{ old('item_id', $stockIn->item_id) == $stockIn->item_id ? $currentStock : 0 }}" readonly>
                 </div>
+            </div>
+
+            <div class="form-group">
+                <label for="recipient_user_id">User Tujuan Stok</label>
+                <select name="recipient_user_id" id="recipient_user_id" class="form-control">
+                    <option value="">Stok CRC / cabang</option>
+                    @foreach($recipientUsers as $recipientUser)
+                        <option value="{{ $recipientUser->id }}" data-cabang-id="{{ $recipientUser->cabang_id }}" {{ (string) old('recipient_user_id', $stockIn->recipient_user_id) === (string) $recipientUser->id ? 'selected' : '' }}>
+                            {{ $recipientUser->role === 'mra' ? 'MRA' : 'CRC' }} — {{ $recipientUser->name }} ({{ $recipientUser->cabang->nama_cabang ?? '-' }})
+                        </option>
+                    @endforeach
+                </select>
+                @error('recipient_user_id')
+                    <small class="text-danger">{{ $message }}</small>
+                @enderror
             </div>
 
             <div class="form-row">
